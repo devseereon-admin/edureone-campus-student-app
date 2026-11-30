@@ -7,14 +7,15 @@ import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { Button, colors } from '@/components/ui';
 import { SIGN_OUT_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
-import { WEB_URL } from '@/lib/config';
+import { SchoolPicker } from '@/components/school-picker';
+import { type Place, placeKey } from '@/lib/schools';
 import { openLocalFile } from '@/lib/files';
 import { START_SIGNED_IN, START_SIGNED_OUT, TABS, activeTab, showsTabBar } from '@/lib/portal-nav';
 import { useShell } from '@/lib/shell';
@@ -23,16 +24,6 @@ import { useShell } from '@/lib/shell';
 // describe the bits we use.
 type WebViewHandle = { injectJavaScript: (js: string) => void; reload: () => void; goBack: () => void };
 const PortalWebView = WebView as unknown as React.ComponentType<WebViewProps & { ref?: React.Ref<WebViewHandle> }>;
-
-const WEB_ORIGIN = (() => {
-  try {
-    return new URL(WEB_URL).origin;
-  } catch {
-    return '';
-  }
-})();
-
-const INJECTED = injectedBeforeLoad(WEB_ORIGIN);
 
 const PILL_HEIGHT = 62;
 const PILL_PAD = 5;
@@ -70,12 +61,25 @@ const openExternal = (url: string) =>
     controlsColor: colors.primary,
   }).catch(() => Linking.openURL(url));
 
-export default function Portal() {
+/** First the school (and branch) screen, then that school's portal. */
+export default function Home() {
+  const shell = useShell();
+  if (!shell.place) return <SchoolPicker onPicked={shell.choosePlace} />;
+  // A new portal (and WebView) per school: each keeps its own sign-in.
+  return <Portal key={placeKey(shell.place)} place={shell.place} />;
+}
+
+function Portal({ place }: { place: Place }) {
   const shell = useShell();
   const { setUser, setPath, onCommand } = shell;
   const insets = useSafeAreaInsets();
   const web = useRef<WebViewHandle>(null);
-  const [startPath] = useState(() => (shell.hadSession ? START_SIGNED_IN : START_SIGNED_OUT));
+  const WEB_URL = place.school.web;
+  const WEB_ORIGIN = place.school.web;
+  const schoolApi = place.school.api;
+  const loginPath = place.school.loginPath || START_SIGNED_OUT;
+  const INJECTED = useMemo(() => injectedBeforeLoad(WEB_ORIGIN), [WEB_ORIGIN]);
+  const [startPath] = useState(() => (shell.signedInBefore(place.school.code) ? START_SIGNED_IN : loginPath));
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -83,7 +87,8 @@ export default function Portal() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [keyboard, setKeyboard] = useState(0);
-  const pendingPath = useRef<string | null>(null);
+  const [firstPath] = useState(() => shell.takePendingPath());
+  const pendingPath = useRef<string | null>(firstPath);
   const loadedOnce = useRef(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -159,14 +164,14 @@ export default function Portal() {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (canGoBack && shell.path !== '/student/dashboard' && shell.path !== START_SIGNED_OUT) {
+      if (canGoBack && shell.path !== '/student/dashboard' && shell.path !== loginPath) {
         web.current?.goBack();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [canGoBack, shell.path]);
+  }, [canGoBack, shell.path, loginPath]);
 
   const onMessage = useCallback(
     async (event: WebViewMessageEvent) => {
@@ -177,7 +182,7 @@ export default function Portal() {
           setPath(msg.path);
           break;
         case 'session':
-          setUser(msg.token ? { token: msg.token, institute: msg.institute, name: msg.name, role: msg.role } : null);
+          setUser(msg.token ? { token: msg.token, institute: msg.institute, name: msg.name, role: msg.role, api: schoolApi } : null);
           break;
         case 'external':
           openExternal(msg.url);
@@ -196,7 +201,7 @@ export default function Portal() {
           break;
       }
     },
-    [setPath, setUser],
+    [setPath, setUser, schoolApi],
   );
 
   const onShouldStart = useCallback((req: ShouldStartLoadRequest) => {
@@ -213,7 +218,7 @@ export default function Portal() {
       // Payment gateway or another site: no tab bar until we are back on the portal.
       if (WEB_ORIGIN && nav.url && !nav.url.startsWith(WEB_ORIGIN)) setPath('#external');
     },
-    [setPath],
+    [setPath, WEB_ORIGIN],
   );
 
   const onLoadEnd = useCallback(() => {

@@ -2,7 +2,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { registerForPush, unregisterPush, type WebSession } from './push';
-import { KEYS, getItem, removeItem, setItem } from './storage';
+import { BUILT_IN, type Place, placeFor, placeKey } from './schools';
+import { KEYS, getItem, getJSON, removeItem, setItem, setJSON } from './storage';
 
 /**
  * Native state around the portal: who is signed in (as reported by the
@@ -18,6 +19,17 @@ type ShellState = {
   ready: boolean;
   /** True when the portal had a signed-in user the last time the app ran. */
   hadSession: boolean;
+  /** The school (and branch) whose portal is showing; null = ask first. */
+  place: Place | null;
+  /** Schools this phone has added ("My schools"), for switching. */
+  places: Place[];
+  choosePlace: (p: Place) => void;
+  removePlace: (key: string) => void;
+  /** Was someone signed in to this school's portal last time? */
+  signedInBefore: (schoolCode: string) => boolean;
+  /** A page to open once the portal of the chosen school has loaded. */
+  setPendingPath: (path: string | null) => void;
+  takePendingPath: () => string | null;
   user: PortalUser | null;
   path: string;
   locked: boolean;
@@ -35,6 +47,10 @@ const Ctx = createContext<ShellState | null>(null);
 
 const RELOCK_AFTER_MS = 60_000;
 const HAD_SESSION_KEY = 'edureon.had_session';
+const PLACES_KEY = 'edureon.places';
+const SESSIONS_KEY = 'edureon.signed_in_schools';
+
+type SavedPlaces = { active: string | null; list: Place[] };
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -47,10 +63,17 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const listeners = useRef(new Set<(c: Command) => void>());
   const lastUser = useRef<PortalUser | null>(null);
   const backgroundAt = useRef<number | null>(null);
+  const [places, setPlaces] = useState<Place[]>([]);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const placeRef = useRef<Place | null>(null);
+  const [sessions, setSessions] = useState<string[]>([]);
+  const pending = useRef<string | null>(null);
 
   useEffect(() => {
     (async () => {
-      const [had, bio, hw, enrolled] = await Promise.all([
+      const [saved, signedIn, had, bio, hw, enrolled] = await Promise.all([
+        getJSON<SavedPlaces>(PLACES_KEY),
+        getJSON<string[]>(SESSIONS_KEY),
         getItem(HAD_SESSION_KEY),
         getItem(KEYS.biometric),
         LocalAuthentication.hasHardwareAsync().catch(() => false),
@@ -61,6 +84,20 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setBio(bio === '1' && available);
       setHadSession(had === '1');
       setLocked(had === '1' && bio === '1' && available);
+      let list = Array.isArray(saved?.list) ? saved.list.filter((p) => p?.school?.web && p?.school?.api) : [];
+      let active = saved?.active ?? null;
+      let signed = Array.isArray(signedIn) ? signedIn : [];
+      // Phones that used a single-school build (before the school screen
+      // existed) keep going straight to that school.
+      if (!list.length && had === '1' && BUILT_IN[0]) {
+        const first = placeFor(BUILT_IN[0]);
+        list = [first];
+        active = placeKey(first);
+        signed = [first.school.code];
+      }
+      setPlaces(list);
+      setActiveKey(list.some((p) => placeKey(p) === active) ? active : null);
+      setSessions(signed);
       setReady(true);
     })();
   }, []);
@@ -70,6 +107,14 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     if (prev?.token === u?.token && prev?.institute === u?.institute) return;
     lastUser.current = u;
     setUserState(u);
+    const code = placeRef.current?.school.code;
+    if (code) {
+      setSessions((cur) => {
+        const next = u ? (cur.includes(code) ? cur : [...cur, code]) : cur.filter((c) => c !== code);
+        if (next !== cur) setJSON(SESSIONS_KEY, next).catch(() => null);
+        return next;
+      });
+    }
     if (u) {
       setItem(HAD_SESSION_KEY, '1').catch(() => null);
       registerForPush(u).catch(() => null);
@@ -113,6 +158,54 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     setBio(on);
   }, []);
 
+  const place = useMemo(() => places.find((p) => placeKey(p) === activeKey) ?? null, [places, activeKey]);
+  useEffect(() => {
+    placeRef.current = place;
+  }, [place]);
+
+  const persist = (list: Place[], active: string | null) => setJSON(PLACES_KEY, { active, list } satisfies SavedPlaces).catch(() => null);
+
+  /**
+   * Open another school. Its portal keeps its own sign-in (each portal has
+   * its own storage), and this phone stays registered for the previous
+   * school's notifications, so switching back needs no new OTP.
+   */
+  const choosePlace = useCallback((p: Place) => {
+    const key = placeKey(p);
+    lastUser.current = null;
+    setUserState(null);
+    setPath('/');
+    setPlaces((cur) => {
+      // One entry per school: picking another branch of it replaces the old one.
+      const next = [...cur.filter((x) => x.school.code !== p.school.code), p];
+      persist(next, key);
+      return next;
+    });
+    setActiveKey(key);
+  }, []);
+
+  const removePlace = useCallback((key: string) => {
+    setPlaces((cur) => {
+      const next = cur.filter((x) => placeKey(x) !== key);
+      setActiveKey((active) => {
+        const a = active === key ? (next[0] ? placeKey(next[0]) : null) : active;
+        persist(next, a);
+        return a;
+      });
+      return next;
+    });
+  }, []);
+
+  const signedInBefore = useCallback((schoolCode: string) => sessions.includes(schoolCode), [sessions]);
+  const setPendingPath = useCallback((p: string | null) => {
+    pending.current = p;
+  }, []);
+  const takePendingPath = useCallback(() => {
+    const p = pending.current;
+    pending.current = null;
+    return p;
+  }, []);
+
   const send = useCallback((c: Command) => {
     listeners.current.forEach((fn) => fn(c));
   }, []);
@@ -126,10 +219,12 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ShellState>(
     () => ({
-      ready, hadSession, user, path, locked, biometricAvailable, biometricEnabled,
+      ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
+      user, path, locked, biometricAvailable, biometricEnabled,
       setUser, setPath, unlock, setBiometricEnabled, send, onCommand,
     }),
-    [ready, hadSession, user, path, locked, biometricAvailable, biometricEnabled, setUser, unlock, setBiometricEnabled, send, onCommand],
+    [ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
+      user, path, locked, biometricAvailable, biometricEnabled, setUser, unlock, setBiometricEnabled, send, onCommand],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

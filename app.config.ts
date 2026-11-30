@@ -7,7 +7,8 @@ import type { ExpoConfig } from 'expo/config';
  * variables, so CI can build without editing this file:
  *
  *   EXPO_PUBLIC_WEB_URL      hosted web portal the app shows, e.g. https://portal.example.com
- *   EXPO_PUBLIC_API_URL      FastAPI base (only used to register push tokens)
+ *   EXPO_PUBLIC_API_URL      FastAPI base of the built-in school (push tokens)
+ *   EXPO_PUBLIC_SCHOOLS_URL  school list from the Seereon Control Centre (Find your school)
  *   APP_VERSION              marketing version shown in the stores (1.0.0)
  *   APP_BUILD_NUMBER         Android versionCode / iOS build number, +1 every upload
  *   APP_BUNDLE_ID            defaults to com.seereon.edureon (same id as the current
@@ -112,6 +113,7 @@ const config: ExpoConfig = {
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
     webUrl: process.env.EXPO_PUBLIC_WEB_URL || '',
+    schoolsUrl: process.env.EXPO_PUBLIC_SCHOOLS_URL || '',
     school: "Mother's Public School",
   },
 };

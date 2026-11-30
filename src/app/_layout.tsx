@@ -6,7 +6,8 @@ import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LockScreen } from '@/components/lock-screen';
 import { colors } from '@/components/ui';
-import { ensureChannel, pathForPushData } from '@/lib/push';
+import { ensureChannel, pathForPushData, schoolHintForPushData } from '@/lib/push';
+import { placeKey } from '@/lib/schools';
 import { ShellProvider, useShell } from '@/lib/shell';
 
 // Keep the native Edureone Campus splash up until the shell is ready.
@@ -15,23 +16,37 @@ SplashScreen.setOptions({ fade: true, duration: 250 });
 // Channels must exist before the first push arrives, even before sign-in.
 ensureChannel().catch(() => null);
 
-/** Tapping a push opens the page it points to (data.url, e.g. /student/notices). */
-function usePushNavigation(enabled: boolean, navigate: (path: string) => void) {
+/**
+ * Tapping a push opens the page it points to (data.url, e.g. /student/notices),
+ * in the school it came from (data.school, or the host of a full data.url).
+ */
+function usePushNavigation(enabled: boolean) {
+  const { send, places, place, choosePlace, setPendingPath } = useShell();
   const last = Notifications.useLastNotificationResponse();
   useEffect(() => {
     if (!enabled || !last) return;
-    const path = pathForPushData(last.notification.request.content.data as Record<string, unknown> | null);
-    if (path) navigate(path);
-  }, [enabled, last, navigate]);
+    const data = last.notification.request.content.data as Record<string, unknown> | null;
+    const path = pathForPushData(data);
+    const hint = schoolHintForPushData(data);
+    const target = places.find((p) => (hint.code && p.school.code === hint.code) || (hint.origin && p.school.web === hint.origin));
+    if (target && place && placeKey(target) !== placeKey(place)) {
+      setPendingPath(path);
+      choosePlace(target);
+      return;
+    }
+    if (path) send({ kind: 'navigate', path });
+    // Only react to a new tap, not to the school list changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, last]);
 }
 
 function Root() {
   const shell = useShell();
-  const { ready, locked, send } = shell;
+  const { ready, locked } = shell;
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => null);
   }, [ready]);
-  usePushNavigation(ready && !locked, (path) => send({ kind: 'navigate', path }));
+  usePushNavigation(ready && !locked);
   if (!ready) return null;
   return (
     <>
@@ -44,6 +59,7 @@ function Root() {
         }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="more" options={{ title: 'More', presentation: 'modal' }} />
+        <Stack.Screen name="schools" options={{ title: 'My schools', presentation: 'modal' }} />
       </Stack>
       {locked ? <LockScreen /> : null}
     </>

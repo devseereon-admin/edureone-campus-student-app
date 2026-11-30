@@ -7,6 +7,7 @@ import { Row, SectionTitle, colors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
 import { MORE_LINKS } from '@/lib/portal-nav';
 import { type PushStatus, getPushStatus, onPushStatus, registerForPush, sendTestPush } from '@/lib/push';
+import { placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
 const PRIVACY_URL = 'https://edureonecampus.com/privacy-policy';
@@ -57,6 +58,18 @@ export default function More() {
     <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
       {shell.user?.name ? (
         <Text style={{ color: colors.muted, marginBottom: 4 }}>Signed in as {shell.user.name}</Text>
+      ) : null}
+
+      {shell.place ? (
+        <Row
+          icon="business-outline"
+          title={placeTitle(shell.place)}
+          subtitle={[placeSubtitle(shell.place), 'Switch or add school'].filter(Boolean).join(' · ')}
+          onPress={() => {
+            router.back();
+            router.push('/schools');
+          }}
+        />
       ) : null}
 
       <SectionTitle>School</SectionTitle>

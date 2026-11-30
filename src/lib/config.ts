@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 
-type Extra = { apiUrl?: string; webUrl?: string; school?: string };
+type Extra = { apiUrl?: string; webUrl?: string; school?: string; schoolsUrl?: string };
 const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
 
 const trim = (url: string) => url.trim().replace(/\/+$/, '');
@@ -20,6 +20,9 @@ const toOrigin = (url: string) => {
   }
 };
 export const WEB_URL = toOrigin(trim(process.env.EXPO_PUBLIC_WEB_URL || extra.webUrl || ''));
+
+/** Online list of schools for the "Find your school" screen (schools/*.json). */
+export const SCHOOLS_URL = trim(process.env.EXPO_PUBLIC_SCHOOLS_URL || extra.schoolsUrl || '');
 
 export const BRAND = {
   product: 'Edureone Campus',

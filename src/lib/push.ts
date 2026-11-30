@@ -87,7 +87,8 @@ async function deviceId(): Promise<string | undefined> {
   }
 }
 
-export type WebSession = { token: string; institute?: string | null };
+/** `api`: the API of the school this session belongs to (each school has its own server). */
+export type WebSession = { token: string; institute?: string | null; api?: string };
 
 /** The school named inside the sign-in token (the API refuses any other X-Institute-UUID). */
 function tokenInstitute(token: string): string | null {
@@ -101,7 +102,8 @@ function tokenInstitute(token: string): string | null {
 }
 
 async function callDevices(path: string, session: WebSession, body?: Record<string, unknown>, method = 'POST') {
-  if (!API_URL) throw new Error('API address not set in this build');
+  const base = session.api || API_URL;
+  if (!base) throw new Error('API address not set for this school');
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -109,7 +111,7 @@ async function callDevices(path: string, session: WebSession, body?: Record<stri
   };
   const institute = tokenInstitute(session.token) || session.institute;
   if (institute && institute !== '__all__') headers['X-Institute-UUID'] = institute;
-  const res = await fetch(`${API_URL}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(`${base}${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
   if (!res.ok) {
     let detail = '';
@@ -194,6 +196,23 @@ export async function unregisterPush(session: WebSession | null): Promise<void> 
 /** Portal path carried by a push payload (data.route or data.url), e.g. "/student/notices". */
 export function pathForPushData(data?: Record<string, unknown> | null): string | null {
   return pathForPushUrl(data?.route) || pathForPushUrl(data?.url);
+}
+
+/** Which school a push came from: data.school (code) or the host of data.url. */
+export function schoolHintForPushData(data?: Record<string, unknown> | null): { code?: string; origin?: string } {
+  const code = typeof data?.school === 'string' ? data.school.toUpperCase() : undefined;
+  let origin: string | undefined;
+  for (const v of [data?.url, data?.route]) {
+    if (typeof v === 'string' && /^https:\/\//i.test(v)) {
+      try {
+        origin = new URL(v).origin;
+        break;
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return { code, origin };
 }
 
 export function pathForPushUrl(url?: unknown): string | null {
