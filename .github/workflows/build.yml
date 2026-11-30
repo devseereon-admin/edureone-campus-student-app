@@ -45,6 +45,11 @@ on:
         description: "Also build iOS (needs an active Apple Developer account)"
         type: boolean
         default: true
+      target:
+        description: "Which sites the app opens: live (mps.edureonecampus.com, SAMET) or staging (repository variables)"
+        type: choice
+        options: [staging, live]
+        default: staging
 
 permissions:
   contents: read
@@ -56,12 +61,12 @@ concurrency:
 
 env:
   NODE_VERSION: "22"
-  EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || vars.VITE_API_URL }}
-  EXPO_PUBLIC_WEB_URL: ${{ vars.EXPO_PUBLIC_WEB_URL || vars.MOBILE_SERVER_URL }}
+  EXPO_PUBLIC_API_URL: ${{ inputs.target == 'live' && 'https://api-live.edureonecampus.com/api/v1' || vars.EXPO_PUBLIC_API_URL || vars.VITE_API_URL }}
+  EXPO_PUBLIC_WEB_URL: ${{ inputs.target == 'live' && 'https://mps.edureonecampus.com' || vars.EXPO_PUBLIC_WEB_URL || vars.MOBILE_SERVER_URL }}
   # School list for the "Find your school" screen, published by the Seereon
   # Control Centre. Live builds (edureonecampus.com) read the live list,
   # staging builds the staging list. Override with the EXPO_PUBLIC_SCHOOLS_URL variable.
-  EXPO_PUBLIC_SCHOOLS_URL: ${{ vars.EXPO_PUBLIC_SCHOOLS_URL || (contains(vars.EXPO_PUBLIC_WEB_URL || vars.MOBILE_SERVER_URL, 'edureonecampus.com') && 'https://control.edureonecampus.com/app/schools.json' || 'https://control.edureonecampus.com/app/schools-staging.json') }}
+  EXPO_PUBLIC_SCHOOLS_URL: ${{ vars.EXPO_PUBLIC_SCHOOLS_URL || ((inputs.target == 'live' || contains(vars.EXPO_PUBLIC_WEB_URL || vars.MOBILE_SERVER_URL, 'edureonecampus.com')) && 'https://control.edureonecampus.com/app/schools.json' || 'https://control.edureonecampus.com/app/schools-staging.json') }}
   APP_BUNDLE_ID: ${{ vars.APP_BUNDLE_ID }}
   APP_VERSION: ${{ github.event.inputs.version_name || '1.0.0' }}
   APP_BUILD_NUMBER: ${{ github.event.inputs.build_number || github.run_number }}
