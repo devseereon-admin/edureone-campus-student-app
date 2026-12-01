@@ -26,7 +26,10 @@ name: Build apps
 on:
   push:
     branches: [main]
+    # The staff app in teacher-app/ has its own workflow (teacher-build.yml).
+    paths-ignore: ["teacher-app/**", ".github/workflows/teacher-build.yml"]
   pull_request:
+    paths-ignore: ["teacher-app/**", ".github/workflows/teacher-build.yml"]
   workflow_dispatch:
     inputs:
       version_name:

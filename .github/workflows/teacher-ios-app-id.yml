@@ -1,0 +1,79 @@
+# =============================================================================
+# One-time setup for the Edureone Teacher iPhone app.
+#
+# Registers the app ID com.seereon.edureon.teacher (with Push Notifications) in
+# the Apple Developer account, using the App Store Connect API key secrets this
+# repository already has (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8). After it runs,
+# the ID can be picked in App Store Connect → Apps → + → New App.
+#
+# Safe to run again: an ID that already exists is left as it is.
+# =============================================================================
+name: Teacher app - register iPhone app ID
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_ID: ${{ vars.TEACHER_APP_BUNDLE_ID || 'com.seereon.edureon.teacher' }}
+      APP_NAME: Edureone Teacher
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+    steps:
+      - name: Check the App Store Connect key
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::error::Secrets ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_P8 are needed (the same ones the student app uses)."
+            exit 1
+          fi
+      - run: pip install --quiet "pyjwt[crypto]==2.10.1" "requests==2.32.3"
+      - name: Register the app ID with push notifications
+        shell: python
+        run: |
+          import os, sys, time, jwt, requests
+          key = os.environ["ASC_KEY_P8"].strip() + "\n"
+          now = int(time.time())
+          token = jwt.encode(
+              {"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+              key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+          api = "https://api.appstoreconnect.apple.com/v1"
+          h = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+          bundle = os.environ["BUNDLE_ID"]
+
+          def fail(r, what):
+              print(f"::error::{what} failed ({r.status_code}): {r.text[:600]}")
+              sys.exit(1)
+
+          r = requests.get(f"{api}/bundleIds", headers=h, params={"filter[identifier]": bundle, "limit": 5})
+          if r.status_code != 200:
+              fail(r, "Reading app IDs")
+          found = [d for d in r.json().get("data", []) if d["attributes"]["identifier"] == bundle]
+          if found:
+              bid = found[0]["id"]
+              print(f"App ID {bundle} already exists.")
+          else:
+              r = requests.post(f"{api}/bundleIds", headers=h, json={"data": {"type": "bundleIds", "attributes": {
+                  "identifier": bundle, "name": os.environ["APP_NAME"], "platform": "IOS"}}})
+              if r.status_code != 201:
+                  fail(r, "Creating the app ID")
+              bid = r.json()["data"]["id"]
+              print(f"Created app ID {bundle}.")
+
+          r = requests.get(f"{api}/bundleIds/{bid}/bundleIdCapabilities", headers=h)
+          caps = [c["attributes"]["capabilityType"] for c in r.json().get("data", [])] if r.status_code == 200 else []
+          if "PUSH_NOTIFICATIONS" in caps:
+              print("Push Notifications already on.")
+          else:
+              r = requests.post(f"{api}/bundleIdCapabilities", headers=h, json={"data": {"type": "bundleIdCapabilities",
+                  "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                  "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}}}}})
+              if r.status_code != 201:
+                  fail(r, "Turning on Push Notifications")
+              print("Turned on Push Notifications.")
+          print(f"::notice::Done. In App Store Connect, create the app and pick {bundle}.")
