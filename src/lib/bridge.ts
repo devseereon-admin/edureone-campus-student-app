@@ -24,7 +24,7 @@
  */
 
 export type BridgeMessage =
-  | { type: 'route'; path: string; title?: string }
+  | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
   | { type: 'download'; name: string; mime: string; base64: string }
   | { type: 'downloadUrl'; url: string; name: string; token?: string | null }
@@ -64,7 +64,7 @@ export const SIGN_OUT_SCRIPT = `(function(){
  * Only runs on the portal itself: payment gateway pages and other sites the
  * portal redirects to are left untouched.
  */
-export type ShellBrand = { name?: string; short?: string; branch?: string; logo?: string };
+export type ShellBrand = { name?: string; short?: string; branch?: string; logo?: string; edgeBack?: boolean };
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
   if (window.__edureoneShell) return;
@@ -136,6 +136,35 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:min(17rem,calc(100vw - 20px))!important;max-height:calc(100vh - 5rem)!important;border-radius:16px!important;" +
       "padding:6px!important;box-shadow:0 12px 40px rgba(10,14,28,.22),0 0 0 1px rgba(28,37,64,.06)!important}" +
     "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu] [role=menuitem]{min-height:44px;font-size:15px!important;border-radius:10px}" +
+    // Home: Academic / Non-academic cards with their modules, then Overview.
+    "#edureone-home{margin:0 0 4px}" +
+    ".eh-groups{display:grid;grid-template-columns:1fr 1fr;gap:12px}" +
+    ".eh-group{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:10px;text-align:left;padding:14px;border-radius:18px;border:1px solid transparent;" +
+      "color:#fff;font-family:inherit;box-shadow:0 8px 22px -12px rgba(16,24,48,.45);transition:transform .12s,box-shadow .2s}" +
+    ".eh-group:active{transform:scale(.97)}" +
+    ".eh-group.eh-a{background:linear-gradient(135deg,#1d4ed8,#0ea5e9)}.eh-group.eh-b{background:linear-gradient(135deg,#ea580c,#f59e0b)}" +
+    ".eh-group.on{box-shadow:0 0 0 3px color-mix(in oklch,var(--primary) 35%,transparent),0 10px 26px -12px rgba(16,24,48,.5)}" +
+    ".eh-gic{width:38px;height:38px;border-radius:12px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center}" +
+    ".eh-gic svg{width:22px;height:22px}" +
+    ".eh-gtext{display:flex;flex-direction:column;gap:2px;min-width:0}" +
+    ".eh-gtitle{font-size:16px;font-weight:700;line-height:1.2}.eh-gsub{font-size:11.5px;line-height:1.3;opacity:.9}" +
+    ".eh-chev{position:absolute;top:12px;right:14px;font-size:24px;line-height:1;opacity:.85;transition:transform .2s}" +
+    ".eh-group.on .eh-chev{transform:rotate(90deg)}" +
+    ".eh-panel{display:none;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}" +
+    ".eh-panel.open{display:grid;animation:edureone-fade .2s ease-out}" +
+    ".eh-tile{display:flex;flex-direction:column;align-items:center;gap:8px;padding:14px 6px 12px;border-radius:16px;border:1px solid var(--border);" +
+      "background:color-mix(in oklch,var(--card) 85%,transparent);color:var(--foreground);font-family:inherit;transition:transform .12s}" +
+    ".eh-tile:active{transform:scale(.95)}" +
+    ".eh-ic{width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center}.eh-ic svg{width:22px;height:22px}" +
+    ".eh-a .eh-ic{background:color-mix(in oklch,#2563eb 14%,transparent);color:#2563eb}.eh-b .eh-ic{background:color-mix(in oklch,#ea580c 14%,transparent);color:#ea580c}" +
+    "html.dark .eh-a .eh-ic{color:#93c5fd}html.dark .eh-b .eh-ic{color:#fdba74}" +
+    ".eh-label{font-size:12px;font-weight:600;line-height:1.25;text-align:center}" +
+    ".eh-heading{margin:22px 0 10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}" +
+    // Swipe-back arrow at the left edge (iPhone).
+    ".edureone-back{position:fixed;left:-30px;width:44px;height:44px;border-radius:22px;z-index:2147483001;display:flex;align-items:center;justify-content:center;" +
+      "background:var(--card);box-shadow:0 4px 16px rgba(0,0,0,.18);pointer-events:none;transition:background-color .15s}" +
+    ".edureone-back svg{width:22px;height:22px;fill:none;stroke:var(--foreground);stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}" +
+    ".edureone-back.go{background:var(--primary)}.edureone-back.go svg{stroke:var(--primary-foreground)}" +
     // Home stat cards are links.
     ".edureone-kpi{cursor:pointer;transition:transform .12s}.edureone-kpi:active{transform:scale(.97)}" +
     ".edureone-hidden{display:none!important}" +
@@ -223,10 +252,11 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   // close button shuts it the same way the X would.
   var closeMenu = function () {
     var menu = document.querySelector(".app-mobile-sidebar[data-state=open]");
-    if (!menu) return;
+    if (!menu) return false;
     var btn = menu.querySelector(":scope > button");
-    if (btn) { btn.click(); return; }
+    if (btn) { btn.click(); return true; }
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    return true;
   };
   document.addEventListener("click", function (ev) {
     var a = ev.target && ev.target.closest && ev.target.closest(".app-mobile-sidebar a[href]");
@@ -633,9 +663,11 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       var cb = checkboxIn(r);
       return textOf(r) + (cb ? (isChecked(cb) ? "1" : "0") + (cb.disabled ? "d" : "") : "");
     }).join("#") + (isChecked(checkboxIn(table.querySelector("thead"))) ? "A" : "");
-    var box = host.previousElementSibling;
-    if (!box || !box.classList.contains("et-list")) {
+    var box = table.__etBox;
+    if (!box || !box.isConnected) {
       box = el("div", "et-list");
+      box.__src = table;
+      table.__etBox = box;
       host.parentNode.insertBefore(box, host);
     }
     if (box.getAttribute("data-sig") === sig) return;
@@ -736,7 +768,16 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
 
   /* ---- timetable: one day at a time ---- */
+  // Phone views whose page part was removed (e.g. another tab was opened) go too.
+  var dropOrphans = function () {
+    var boxes = document.querySelectorAll(".tt-box,.et-list");
+    for (var i = 0; i < boxes.length; i++) {
+      var src = boxes[i].__src;
+      if (!src || !src.isConnected) boxes[i].remove();
+    }
+  };
   var timetable = function () {
+    dropOrphans();
     var grids = document.querySelectorAll("main div.grid");
     for (var g = 0; g < grids.length; g++) {
       var grid = grids[g], first = grid.firstElementChild;
@@ -751,10 +792,12 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
         if (/today/i.test(h)) today = i - 1;
         heads.push(h.replace(/today/i, "").trim());
       }
-      var box = host.previousElementSibling;
-      if (!box || !box.classList.contains("tt-box")) {
+      var box = grid.__ttBox;
+      if (!box || !box.isConnected) {
         box = el("div", "tt-box");
         box.setAttribute("data-day", String(today));
+        box.__src = grid;
+        grid.__ttBox = box;
         host.parentNode.insertBefore(box, host);
         host.classList.add("edureone-hidden");
       }
@@ -797,6 +840,88 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     }
   };
 
+  /* ---- home page: Academic / Non-academic, then Overview ---- */
+  var ICONS = {
+    book: '<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
+    star: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',
+    clock: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 14v3l2 1"/>',
+    clip: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h4"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>',
+    award: '<circle cx="12" cy="8" r="6"/><path d="M15.5 13.5L17 22l-5-3-5 3 1.5-8.5"/>',
+    mega: '<path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"/>',
+    check: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
+    rupee: '<path d="M6 3h12M6 8h12M15 21L6 13h3a5 5 0 0 0 0-10"/>',
+    lib: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
+    bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
+    door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M13 4.6V20H5V6.6a2 2 0 0 1 1.5-1.9l4-1A2 2 0 0 1 13 4.6zM10 12v.01"/>',
+    wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
+  };
+  var GROUPS = [
+    { key: "academic", title: "Academic", sub: "Timetable, homework, syllabus, exams", icon: "book", tone: "a", items: [
+      ["Timetable", "/student/timetable", "clock"], ["Homework", "/student/assignments", "clip"],
+      ["Syllabus & Study Material", "/student/materials", "file"], ["Exams & Results", "/student/exams", "award"],
+      ["Academic Updates", "/student/notices", "mega"]] },
+    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, gallery, fees", icon: "star", tone: "b", items: [
+      ["Attendance", "/student/attendance", "check"], ["Holiday List", "/student/notices", "sun"],
+      ["Gallery", "/student/gallery", "image"], ["Fees", "/student/fees", "rupee"], ["Library", "/student/library", "lib"],
+      ["Transport", "/student/transport", "bus"], ["Gate Pass", "/student/gate-pass", "door"], ["Wallet", "/student/wallet", "wallet"]] }
+  ];
+  var svgOf = function (name) {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + "</svg>";
+  };
+  var openGroup = null;
+  var buildHome = function () {
+    var box = el("div", "eh-box");
+    box.id = "edureone-home";
+    var row = el("div", "eh-groups");
+    var panel = el("div", "eh-panel");
+    var paint = function () {
+      row.querySelectorAll(".eh-group").forEach(function (g) { g.classList.toggle("on", g.getAttribute("data-key") === openGroup); });
+      panel.innerHTML = "";
+      var grp = GROUPS.filter(function (x) { return x.key === openGroup; })[0];
+      panel.classList.toggle("open", !!grp);
+      if (!grp) return;
+      grp.items.forEach(function (it) {
+        var t = el("button", "eh-tile eh-" + grp.tone);
+        t.type = "button";
+        t.innerHTML = '<span class="eh-ic">' + svgOf(it[2]) + "</span>";
+        t.appendChild(el("span", "eh-label", it[0]));
+        t.addEventListener("click", function () { window.__edureoneNavigate(it[1]); });
+        panel.appendChild(t);
+      });
+    };
+    GROUPS.forEach(function (grp) {
+      var g = el("button", "eh-group eh-" + grp.tone);
+      g.type = "button";
+      g.setAttribute("data-key", grp.key);
+      g.innerHTML = '<span class="eh-gic">' + svgOf(grp.icon) + "</span>";
+      var txt = el("span", "eh-gtext");
+      txt.appendChild(el("span", "eh-gtitle", grp.title));
+      txt.appendChild(el("span", "eh-gsub", grp.sub));
+      g.appendChild(txt);
+      g.appendChild(el("span", "eh-chev", "›"));
+      g.addEventListener("click", function () { openGroup = openGroup === grp.key ? null : grp.key; paint(); });
+      row.appendChild(g);
+    });
+    box.appendChild(row);
+    box.appendChild(panel);
+    box.appendChild(el("div", "eh-heading", "Overview"));
+    paint();
+    return box;
+  };
+  var homeSections = function () {
+    if (location.pathname.indexOf("/student/dashboard") !== 0) return;
+    var icon = q("main .flex.justify-between>div.rounded-lg.justify-center:last-child");
+    var grid = icon && icon.closest(".grid");
+    if (!grid || !grid.parentNode) return;
+    var box = document.getElementById("edureone-home");
+    if (box && box.nextElementSibling === grid) return;
+    if (box) box.remove();
+    grid.parentNode.insertBefore(box || buildHome(), grid);
+  };
+
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;
   var bgColor = function () {
@@ -820,6 +945,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     timetable();
     tableCards();
     markKpis();
+    homeSections();
     markRows();
     focusItem();
   };
@@ -834,6 +960,71 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   });
   window.addEventListener("load", schedule);
 
+  /* ---- back: the app keeps its own list of pages ---- */
+  // The browser history of a single-page portal also holds login and student
+  // selection steps that bounce straight back, which made back gestures loop.
+  // The app goes back through the pages the person actually saw instead.
+  var STACK_KEY = "edureone.app.stack";
+  var stack = [];
+  try { stack = JSON.parse(sessionStorage.getItem(STACK_KEY) || "[]") || []; } catch (e) {}
+  var saveStack = function () { try { sessionStorage.setItem(STACK_KEY, JSON.stringify(stack)); } catch (e) {} };
+  var SKIP_PAGES = /^\\/($|login|select-student|forgot|otp|verify)/;
+  var trackPage = function (p) {
+    if (SKIP_PAGES.test(p)) { if (/^\\/login/.test(p)) stack = []; saveStack(); return; }
+    if (stack.length > 1 && stack[stack.length - 2] === p) stack.pop();
+    else if (stack[stack.length - 1] !== p) stack.push(p);
+    if (stack.length > 30) stack = stack.slice(-30);
+    saveStack();
+  };
+  var canBack = function () { return stack.length > 1; };
+  window.__edureoneBack = function () {
+    if (closeMenu()) return true;
+    if (q(".edureone-sheet")) { closeSheet(); return true; }
+    if (!canBack()) return false;
+    stack.pop();
+    saveStack();
+    var to = stack[stack.length - 1];
+    var idx = (history.state && typeof history.state.idx === "number") ? history.state.idx : 0;
+    history.replaceState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx: idx }, "", to);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+    return true;
+  };
+  if (brand.edgeBack) {
+    var eb = null, arrow = null;
+    var dropArrow = function () { if (arrow) { arrow.remove(); arrow = null; } };
+    document.addEventListener("touchstart", function (e) {
+      eb = null;
+      if (e.touches.length !== 1 || e.touches[0].clientX > 22 || !canBack()) return;
+      if (q("[role=dialog][data-state=open],[role=alertdialog],[role=menu],.edureone-sheet,.edureone-confirm")) return;
+      eb = { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0 };
+    }, { passive: true, capture: true });
+    document.addEventListener("touchmove", function (e) {
+      if (!eb || !e.touches.length) return;
+      var dx = e.touches[0].clientX - eb.x, dy = Math.abs(e.touches[0].clientY - eb.y);
+      if (dy > 40 && dy > dx) { eb = null; dropArrow(); return; }
+      eb.dx = dx;
+      if (dx > 8) {
+        if (!arrow) {
+          arrow = document.createElement("div");
+          arrow.className = "edureone-back";
+          arrow.innerHTML = '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"></path></svg>';
+          document.body.appendChild(arrow);
+        }
+        arrow.style.top = (eb.y - 22) + "px";
+        arrow.style.transform = "translateX(" + Math.min(dx, 90) * 0.7 + "px)";
+        arrow.style.opacity = String(Math.min(1, dx / 80));
+        arrow.classList.toggle("go", dx > 80);
+      }
+    }, { passive: true, capture: true });
+    var endBack = function () {
+      if (eb && eb.dx > 80) window.__edureoneBack();
+      eb = null;
+      dropArrow();
+    };
+    document.addEventListener("touchend", endBack, { passive: true, capture: true });
+    document.addEventListener("touchcancel", function () { eb = null; dropArrow(); }, { passive: true, capture: true });
+  }
+
   /* ---- route changes ---- */
   var lastPath = null;
   var reportRoute = function () {
@@ -843,7 +1034,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     if (p === lastPath) return;
     lastPath = p;
     closeMenu();
-    post({ type: "route", path: p, title: document.title });
+    trackPage(p);
+    post({ type: "route", path: p, title: document.title, canBack: canBack() });
   };
   ["pushState", "replaceState"].forEach(function (fn) {
     var orig = history[fn];

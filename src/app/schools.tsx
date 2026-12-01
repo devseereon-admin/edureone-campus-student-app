@@ -3,7 +3,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SchoolBadge, SchoolPicker } from '@/components/school-picker';
-import { Row, SectionTitle, colors } from '@/components/ui';
+import { Row, SectionTitle, colors as lightColors, useColors } from '@/components/ui';
 import { type Place, placeKey, placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
@@ -14,6 +14,7 @@ import { useShell } from '@/lib/shell';
  */
 export default function Schools() {
   const shell = useShell();
+  const colors = useColors();
   const [adding, setAdding] = useState(false);
   const activeKey = shell.place ? placeKey(shell.place) : null;
 
@@ -41,15 +42,15 @@ export default function Schools() {
               key={placeKey(p)}
               onPress={() => open(p)}
               onLongPress={() => remove(p)}
-              style={({ pressed }) => [styles.card, active && styles.active, pressed && { opacity: 0.8 }]}
+              style={({ pressed }) => [styles.card, { backgroundColor: colors.card, borderColor: colors.border }, active && styles.active, pressed && { opacity: 0.8 }]}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}>
               <SchoolBadge school={p.school} />
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.title} numberOfLines={2}>
+                <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
                   {placeTitle(p)}
                 </Text>
-                <Text style={styles.sub} numberOfLines={1}>
+                <Text style={[styles.sub, { color: colors.muted }]} numberOfLines={1}>
                   {[placeSubtitle(p), shell.signedInBefore(p.school.code) ? 'Signed in' : 'Not signed in'].filter(Boolean).join(' · ')}
                 </Text>
               </View>
@@ -61,7 +62,7 @@ export default function Schools() {
           );
         })}
         <Row icon="add-circle-outline" title="Add another school" subtitle="For a child in a different school" onPress={() => setAdding(true)} />
-        <Text style={styles.note}>
+        <Text style={[styles.note, { color: colors.muted }]}>
           Each school keeps its own sign-in. Brothers and sisters in the same school are switched from the student switcher inside the
           school&apos;s pages.
         </Text>
@@ -86,14 +87,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#fff',
     borderRadius: 16,
     padding: 12,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
-  active: { borderColor: colors.green, borderWidth: 1.5 },
-  title: { fontSize: 15.5, fontWeight: '600', color: colors.text },
-  sub: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  note: { color: colors.muted, fontSize: 12.5, marginTop: 8, lineHeight: 18 },
+  active: { borderColor: lightColors.green, borderWidth: 1.5 },
+  title: { fontSize: 15.5, fontWeight: '600' },
+  sub: { fontSize: 13, marginTop: 2 },
+  note: { fontSize: 12.5, marginTop: 8, lineHeight: 18 },
 });

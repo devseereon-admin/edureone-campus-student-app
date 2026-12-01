@@ -66,7 +66,15 @@ const openExternal = (url: string) =>
 /** First the school (and branch) screen, then that school's portal. */
 export default function Home() {
   const shell = useShell();
-  if (!shell.place) return <SchoolPicker onPicked={shell.choosePlace} />;
+  if (!shell.place) {
+    return (
+      <SchoolPicker
+        onPicked={shell.choosePlace}
+        initialSchool={shell.pickerSchool}
+        onCancel={shell.previousPlace ? shell.restorePlace : undefined}
+      />
+    );
+  }
   // A new portal (and WebView) per school: each keeps its own sign-in.
   return <Portal key={placeKey(shell.place)} place={shell.place} />;
 }
@@ -87,6 +95,8 @@ function Portal({ place }: { place: Place }) {
         short: place.school.shortName,
         branch: place.branch?.name,
         logo: place.school.logo,
+        // iPhone: swipe from the left edge goes back (the app's own page list).
+        edgeBack: Platform.OS === 'ios',
       }),
     [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo],
   );
@@ -98,7 +108,7 @@ function Portal({ place }: { place: Place }) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [offline, setOffline] = useState(false);
-  const [canGoBack, setCanGoBack] = useState(false);
+  const canBackRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [keyboard, setKeyboard] = useState(0);
@@ -176,18 +186,18 @@ function Portal({ place }: { place: Place }) {
     };
   }, []);
 
-  // Android back button: walk the portal's history, then leave the app.
+  // Android back button: back through the pages seen in the app, then leave
+  // the app. (The portal's raw history also holds login / student-selection
+  // steps that bounce straight back, which made back loop.)
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (canGoBack && shell.path !== '/student/dashboard' && shell.path !== loginPath) {
-        web.current?.goBack();
-        return true;
-      }
-      return false;
+      if (!canBackRef.current) return false;
+      web.current?.injectJavaScript('window.__edureoneBack && window.__edureoneBack(); true;');
+      return true;
     });
     return () => sub.remove();
-  }, [canGoBack, shell.path, loginPath]);
+  }, []);
 
   const onMessage = useCallback(
     async (event: WebViewMessageEvent) => {
@@ -195,6 +205,7 @@ function Portal({ place }: { place: Place }) {
       if (!msg) return;
       switch (msg.type) {
         case 'route':
+          canBackRef.current = !!msg.canBack;
           setPath(msg.path);
           break;
         case 'session':
@@ -247,7 +258,6 @@ function Portal({ place }: { place: Place }) {
 
   const onNavState = useCallback(
     (nav: WebViewNavigation) => {
-      setCanGoBack(nav.canGoBack);
       // Payment gateway or another site: no tab bar until we are back on the portal.
       if (WEB_ORIGIN && nav.url && !nav.url.startsWith(WEB_ORIGIN)) setPath('#external');
     },
@@ -309,7 +319,9 @@ function Portal({ place }: { place: Place }) {
         domStorageEnabled
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
-        allowsBackForwardNavigationGestures
+        // Off: the browser's own back list loops through login steps. The
+        // bridge gives iPhone a left-edge swipe that uses the app's page list.
+        allowsBackForwardNavigationGestures={false}
         pullToRefreshEnabled
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}
@@ -367,6 +379,26 @@ function Portal({ place }: { place: Place }) {
       ) : (
         <View style={{ height: keyboard ? 0 : insets.bottom, backgroundColor: bg }} />
       )}
+
+      {!shell.user && loaded && /^\/(login|otp|forgot|verify)/.test(shell.path) ? (
+        // Not signed in yet: a way back to the school / branch screens.
+        <Pressable
+          onPress={shell.changePlace}
+          hitSlop={8}
+          style={({ pressed }) => [styles.changePill, { top: insets.top + 10 }, pressed && { opacity: 0.7 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Change school or branch">
+          <Ionicons name="chevron-back" size={18} color={colors.primary} />
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.changeTitle} numberOfLines={1}>
+              {place.branch ? 'Change school or branch' : 'Change school'}
+            </Text>
+            <Text style={styles.changeSub} numberOfLines={1}>
+              {[place.school.shortName || place.school.name, place.branch?.name].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+        </Pressable>
+      ) : null}
 
       {loading && !loaded ? (
         <View style={[StyleSheet.absoluteFill, styles.center]}>
@@ -484,6 +516,28 @@ const styles = StyleSheet.create({
     backgroundColor: Platform.OS === 'ios' ? 'rgba(28,37,64,0.10)' : 'rgba(28,37,64,0.08)',
   },
   tabText: { fontSize: 10.5 },
+  changePill: {
+    position: 'absolute',
+    left: 14,
+    maxWidth: '80%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 7,
+    paddingLeft: 8,
+    paddingRight: 14,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255,255,255,0.92)',
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: 'rgba(28,37,64,0.12)',
+    shadowColor: '#0B1024',
+    shadowOpacity: 0.1,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  changeTitle: { fontSize: 13.5, fontWeight: '700', color: colors.primary },
+  changeSub: { fontSize: 11.5, color: colors.muted },
   progress: { position: 'absolute', left: 0, height: 2, backgroundColor: colors.accent, zIndex: 10 },
   banner: { position: 'absolute', left: 0, right: 0, backgroundColor: colors.amber, paddingVertical: 4 },
   bannerText: { color: '#fff', textAlign: 'center', fontWeight: '600', fontSize: 12 },

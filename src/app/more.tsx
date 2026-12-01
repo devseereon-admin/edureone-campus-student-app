@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SchoolBadge } from '@/components/school-picker';
-import { Row, SectionTitle, colors } from '@/components/ui';
+import { Row, SectionTitle, useColors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
 import { MORE_LINKS } from '@/lib/portal-nav';
 import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
@@ -33,6 +33,7 @@ function usePushStatus() {
 
 export default function More() {
   const shell = useShell();
+  const colors = useColors();
   const push = usePushStatus();
   const open = (path: string) => {
     router.back();
@@ -51,25 +52,25 @@ export default function More() {
             router.back();
             router.push('/schools');
           }}
-          style={({ pressed }) => [styles.school, pressed && { opacity: 0.8 }]}
+          style={({ pressed }) => [styles.school, { backgroundColor: colors.card, borderColor: colors.border }, pressed && { opacity: 0.8 }]}
           accessibilityRole="button"
           accessibilityLabel="Switch or add school">
           <SchoolBadge school={shell.place.school} size={46} />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={styles.schoolName} numberOfLines={2}>
+            <Text style={[styles.schoolName, { color: colors.text }]} numberOfLines={2}>
               {placeTitle(shell.place)}
             </Text>
             {placeSubtitle(shell.place) ? (
-              <Text style={styles.schoolSub} numberOfLines={1}>
+              <Text style={[styles.schoolSub, { color: colors.muted }]} numberOfLines={1}>
                 {placeSubtitle(shell.place)}
               </Text>
             ) : null}
             {shell.user?.name ? (
-              <Text style={styles.schoolSub} numberOfLines={1}>
+              <Text style={[styles.schoolSub, { color: colors.muted }]} numberOfLines={1}>
                 Signed in as {shell.user.name}
               </Text>
             ) : null}
-            <Text style={styles.switchText}>Switch or add school</Text>
+            <Text style={[styles.switchText, { color: colors.accent }]}>Switch or add school</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.muted} />
         </Pressable>
@@ -137,13 +138,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#fff',
     borderRadius: 18,
     padding: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
   },
-  schoolName: { fontSize: 16.5, fontWeight: '700', color: colors.text },
-  schoolSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
-  switchText: { fontSize: 13.5, color: colors.accent, fontWeight: '600', marginTop: 6 },
+  schoolName: { fontSize: 16.5, fontWeight: '700' },
+  schoolSub: { fontSize: 13, marginTop: 2 },
+  switchText: { fontSize: 13.5, fontWeight: '600', marginTop: 6 },
 });

@@ -15,10 +15,13 @@ export function SchoolPicker({
   onPicked,
   onCancel,
   title = 'Find your school',
+  initialSchool,
 }: {
   onPicked: (p: Place) => void;
   onCancel?: () => void;
   title?: string;
+  /** Open on this school's branch list (when changing a wrong branch). */
+  initialSchool?: string | null;
 }) {
   const insets = useSafeAreaInsets();
   const [schools, setSchools] = useState<School[] | null>(null);
@@ -32,9 +35,11 @@ export function SchoolPicker({
         .then((r) => {
           setSchools(r.schools.length ? r.schools : null);
           setFailed(!r.schools.length);
+          const start = initialSchool ? r.schools.find((x) => x.code === initialSchool) : undefined;
+          if (start && start.branches.length > 1) setSchool(start);
         })
         .catch(() => setFailed(true)),
-    [],
+    [initialSchool],
   );
   useEffect(() => {
     fetchList();

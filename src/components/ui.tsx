@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, createContext, useContext } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,6 +33,25 @@ export const colors = {
   card: '#FFFFFF',
 };
 
+/** The same roles for dark mode (the portal's dark background is #040913). */
+export const darkColors: typeof colors = {
+  ...colors,
+  primary: '#93C5FD',
+  primarySoft: '#16213A',
+  accent: '#60A5FA',
+  text: '#F1F5F9',
+  muted: '#94A3B8',
+  border: '#1F2A44',
+  bg: '#040913',
+  card: '#0D1526',
+};
+
+const DarkCtx = createContext(false);
+/** Wrap the app's own screens; follows the portal's light / dark choice. */
+export const ThemeProvider = DarkCtx.Provider;
+export const useDark = () => useContext(DarkCtx);
+export const useColors = () => (useContext(DarkCtx) ? darkColors : colors);
+
 export type IconName = ComponentProps<typeof Ionicons>['name'];
 
 export function Screen({
@@ -59,6 +78,8 @@ export function Screen({
 }
 
 export function Card({ children, style, onPress }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
+  const c = useColors();
+  const tone = { backgroundColor: c.card, borderColor: c.border };
   if (onPress) {
     return (
       <Pressable
@@ -66,19 +87,20 @@ export function Card({ children, style, onPress }: { children: ReactNode; style?
           Haptics.selectionAsync().catch(() => null);
           onPress();
         }}
-        style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }, style]}
+        style={({ pressed }) => [styles.card, tone, pressed && { opacity: 0.85 }, style]}
         accessibilityRole="button">
         {children}
       </Pressable>
     );
   }
-  return <View style={[styles.card, style]}>{children}</View>;
+  return <View style={[styles.card, tone, style]}>{children}</View>;
 }
 
 export function SectionTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
+  const c = useColors();
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
-      <Text style={styles.section}>{children}</Text>
+      <Text style={[styles.section, { color: c.muted }]}>{children}</Text>
       {right}
     </View>
   );
@@ -211,6 +233,7 @@ export function Stat({ label, value, icon, tone = 'blue' }: { label: string; val
 }
 
 export function Row({ icon, title, subtitle, right, onPress }: { icon?: IconName; title: string; subtitle?: string; right?: ReactNode; onPress?: () => void }) {
+  const colors = useColors();
   return (
     <Card onPress={onPress} style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       {icon ? (

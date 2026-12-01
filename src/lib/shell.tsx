@@ -25,6 +25,13 @@ type ShellState = {
   places: Place[];
   choosePlace: (p: Place) => void;
   removePlace: (key: string) => void;
+  /** Back to the school / branch screens (e.g. a wrong pick, from the login page). */
+  changePlace: () => void;
+  /** School whose branch list the picker opens on, after changePlace. */
+  pickerSchool: string | null;
+  /** The school that was open before changePlace, to cancel back to. */
+  previousPlace: Place | null;
+  restorePlace: () => void;
   /** Was someone signed in to this school's portal last time? */
   signedInBefore: (schoolCode: string) => boolean;
   /** A page to open once the portal of the chosen school has loaded. */
@@ -69,6 +76,8 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const backgroundAt = useRef<number | null>(null);
   const [places, setPlaces] = useState<Place[]>([]);
   const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [pickerSchool, setPickerSchool] = useState<string | null>(null);
+  const [previousPlace, setPreviousPlace] = useState<Place | null>(null);
   const placeRef = useRef<Place | null>(null);
   const [sessions, setSessions] = useState<string[]>([]);
   const pending = useRef<string | null>(null);
@@ -201,6 +210,34 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signedInBefore = useCallback((schoolCode: string) => sessions.includes(schoolCode), [sessions]);
+
+  const changePlace = useCallback(() => {
+    const cur = placeRef.current;
+    lastUser.current = null;
+    setUserState(null);
+    setPath('/');
+    setPickerSchool(cur ? cur.school.code : null);
+    // A wrong pick that was never signed in to is not kept in "My schools".
+    const other = places.filter((x) => !cur || placeKey(x) !== placeKey(cur));
+    const keep = cur && sessions.includes(cur.school.code) ? places : other;
+    const back = keep.length ? keep[keep.length - 1] : null;
+    setPreviousPlace(cur && sessions.includes(cur.school.code) ? cur : back);
+    setPlaces(keep);
+    persist(keep, null);
+    setActiveKey(null);
+  }, [places, sessions]);
+
+  const restorePlace = useCallback(() => {
+    if (!previousPlace) return;
+    const key = placeKey(previousPlace);
+    setPlaces((cur) => {
+      const next = cur.some((x) => placeKey(x) === key) ? cur : [...cur, previousPlace];
+      persist(next, key);
+      return next;
+    });
+    setActiveKey(key);
+    setPreviousPlace(null);
+  }, [previousPlace]);
   const setPendingPath = useCallback((p: string | null) => {
     pending.current = p;
   }, []);
@@ -223,11 +260,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ShellState>(
     () => ({
-      ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
+      ready, hadSession, place, places, choosePlace, removePlace, changePlace, pickerSchool, previousPlace, restorePlace, signedInBefore, setPendingPath, takePendingPath,
       user, path, locked, biometricAvailable, biometricEnabled, dark, setDark,
       setUser, setPath, unlock, setBiometricEnabled, send, onCommand,
     }),
-    [ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
+    [ready, hadSession, place, places, choosePlace, removePlace, changePlace, pickerSchool, previousPlace, restorePlace, signedInBefore, setPendingPath, takePendingPath,
       user, path, locked, biometricAvailable, biometricEnabled, dark, setUser, unlock, setBiometricEnabled, send, onCommand],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

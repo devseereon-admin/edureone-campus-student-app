@@ -5,7 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { LockScreen } from '@/components/lock-screen';
-import { colors } from '@/components/ui';
+import { ThemeProvider, colors, darkColors } from '@/components/ui';
 import { ensureChannel, pathForPushData, schoolHintForPushData } from '@/lib/push';
 import { placeKey } from '@/lib/schools';
 import { ShellProvider, useShell } from '@/lib/shell';
@@ -43,6 +43,7 @@ function usePushNavigation(enabled: boolean) {
 function Root() {
   const shell = useShell();
   const { ready, locked } = shell;
+  const c = shell.dark ? darkColors : colors;
   useEffect(() => {
     if (ready) SplashScreen.hideAsync().catch(() => null);
   }, [ready]);
@@ -50,17 +51,20 @@ function Root() {
   if (!ready) return null;
   return (
     <>
+      <ThemeProvider value={shell.dark}>
       <Stack
         screenOptions={{
-          headerTintColor: colors.primary,
-          headerTitleStyle: { fontWeight: '700', color: colors.text },
+          headerTintColor: c.primary,
+          headerTitleStyle: { fontWeight: '700', color: c.text },
+          headerStyle: { backgroundColor: c.bg },
           headerBackButtonDisplayMode: 'minimal',
-          contentStyle: { backgroundColor: colors.bg },
+          contentStyle: { backgroundColor: c.bg },
         }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="more" options={{ title: 'More', presentation: 'modal' }} />
         <Stack.Screen name="schools" options={{ title: 'My schools', presentation: 'modal' }} />
       </Stack>
+      </ThemeProvider>
       {locked ? <LockScreen /> : null}
     </>
   );
