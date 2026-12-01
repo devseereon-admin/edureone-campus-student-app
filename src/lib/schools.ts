@@ -129,6 +129,7 @@ export const BUILT_IN: School[] = (() => {
     name: "Mother's Public School",
     shortName: 'MPS',
     city: 'Odisha',
+    logo: `${web}/mothers-public-school-logo.png`,
     web,
     api,
     loginPath: '/login/student',

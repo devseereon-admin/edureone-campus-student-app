@@ -2,7 +2,9 @@ import { router } from 'expo-router';
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Alert, ScrollView, Switch, Text, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { SchoolBadge } from '@/components/school-picker';
 import { Row, SectionTitle, colors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
 import { MORE_LINKS } from '@/lib/portal-nav';
@@ -55,21 +57,39 @@ export default function More() {
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
-      {shell.user?.name ? (
-        <Text style={{ color: colors.muted, marginBottom: 4 }}>Signed in as {shell.user.name}</Text>
-      ) : null}
-
+    <ScrollView
+      style={{ flex: 1, backgroundColor: colors.bg }}
+      // Keeps the first rows clear of the see-through iOS header.
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
       {shell.place ? (
-        <Row
-          icon="business-outline"
-          title={placeTitle(shell.place)}
-          subtitle={[placeSubtitle(shell.place), 'Switch or add school'].filter(Boolean).join(' · ')}
+        <Pressable
           onPress={() => {
             router.back();
             router.push('/schools');
           }}
-        />
+          style={({ pressed }) => [styles.school, pressed && { opacity: 0.8 }]}
+          accessibilityRole="button"
+          accessibilityLabel="Switch or add school">
+          <SchoolBadge school={shell.place.school} size={46} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.schoolName} numberOfLines={2}>
+              {placeTitle(shell.place)}
+            </Text>
+            {placeSubtitle(shell.place) ? (
+              <Text style={styles.schoolSub} numberOfLines={1}>
+                {placeSubtitle(shell.place)}
+              </Text>
+            ) : null}
+            {shell.user?.name ? (
+              <Text style={styles.schoolSub} numberOfLines={1}>
+                Signed in as {shell.user.name}
+              </Text>
+            ) : null}
+            <Text style={styles.switchText}>Switch or add school</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+        </Pressable>
       ) : null}
 
       <SectionTitle>School</SectionTitle>
@@ -78,6 +98,13 @@ export default function More() {
       ))}
 
       <SectionTitle>App</SectionTitle>
+      {shell.user ? (
+        <Row
+          icon="moon-outline"
+          title="Dark mode"
+          right={<Switch value={shell.dark} onValueChange={() => shell.send({ kind: 'toggleTheme' })} />}
+        />
+      ) : null}
       {shell.biometricAvailable ? (
         <Row
           icon="finger-print"
@@ -124,3 +151,19 @@ export default function More() {
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  school: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#fff',
+    borderRadius: 18,
+    padding: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+  },
+  schoolName: { fontSize: 16.5, fontWeight: '700', color: colors.text },
+  schoolSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  switchText: { fontSize: 13.5, color: colors.accent, fontWeight: '600', marginTop: 6 },
+});

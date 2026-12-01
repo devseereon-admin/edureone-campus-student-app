@@ -29,7 +29,10 @@ export default function Schools() {
 
   return (
     <>
-      <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.bg }}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
         <SectionTitle>Schools on this phone</SectionTitle>
         {shell.places.map((p) => {
           const active = placeKey(p) === activeKey;

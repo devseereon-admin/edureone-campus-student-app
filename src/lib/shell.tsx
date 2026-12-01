@@ -13,7 +13,7 @@ import { KEYS, getItem, getJSON, removeItem, setItem, setJSON } from './storage'
 
 export type PortalUser = WebSession & { name?: string | null; role?: string | null };
 
-type Command = { kind: 'navigate'; path: string } | { kind: 'signOut' } | { kind: 'reload' };
+type Command = { kind: 'navigate'; path: string } | { kind: 'signOut' } | { kind: 'reload' } | { kind: 'toggleTheme' };
 
 type ShellState = {
   ready: boolean;
@@ -35,6 +35,9 @@ type ShellState = {
   locked: boolean;
   biometricAvailable: boolean;
   biometricEnabled: boolean;
+  /** The portal is showing its dark theme. */
+  dark: boolean;
+  setDark: (on: boolean) => void;
   setUser: (u: PortalUser | null) => void;
   setPath: (p: string) => void;
   unlock: () => Promise<boolean>;
@@ -60,6 +63,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const [locked, setLocked] = useState(false);
   const [biometricAvailable, setBioAvailable] = useState(false);
   const [biometricEnabled, setBio] = useState(false);
+  const [dark, setDark] = useState(false);
   const listeners = useRef(new Set<(c: Command) => void>());
   const lastUser = useRef<PortalUser | null>(null);
   const backgroundAt = useRef<number | null>(null);
@@ -220,11 +224,11 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const value = useMemo<ShellState>(
     () => ({
       ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
-      user, path, locked, biometricAvailable, biometricEnabled,
+      user, path, locked, biometricAvailable, biometricEnabled, dark, setDark,
       setUser, setPath, unlock, setBiometricEnabled, send, onCommand,
     }),
     [ready, hadSession, place, places, choosePlace, removePlace, signedInBefore, setPendingPath, takePendingPath,
-      user, path, locked, biometricAvailable, biometricEnabled, setUser, unlock, setBiometricEnabled, send, onCommand],
+      user, path, locked, biometricAvailable, biometricEnabled, dark, setUser, unlock, setBiometricEnabled, send, onCommand],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

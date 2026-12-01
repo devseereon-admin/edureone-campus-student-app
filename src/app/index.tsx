@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import NetInfo from '@react-native-community/netinfo';
 import { BlurView } from 'expo-blur';
+import { StatusBar } from 'expo-status-bar';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
@@ -13,7 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
 import { Button, colors } from '@/components/ui';
-import { SIGN_OUT_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
+import { SIGN_OUT_SCRIPT, TOGGLE_THEME_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
 import { SchoolPicker } from '@/components/school-picker';
 import { type Place, placeKey } from '@/lib/schools';
 import { openLocalFile } from '@/lib/files';
@@ -71,14 +72,27 @@ export default function Home() {
 
 function Portal({ place }: { place: Place }) {
   const shell = useShell();
-  const { setUser, setPath, onCommand } = shell;
+  const { setUser, setPath, onCommand, setDark, dark } = shell;
   const insets = useSafeAreaInsets();
   const web = useRef<WebViewHandle>(null);
   const WEB_URL = place.school.web;
   const WEB_ORIGIN = place.school.web;
   const schoolApi = place.school.api;
   const loginPath = place.school.loginPath || START_SIGNED_OUT;
-  const INJECTED = useMemo(() => injectedBeforeLoad(WEB_ORIGIN), [WEB_ORIGIN]);
+  const INJECTED = useMemo(
+    () =>
+      injectedBeforeLoad(WEB_ORIGIN, {
+        name: place.school.name,
+        short: place.school.shortName,
+        branch: place.branch?.name,
+        logo: place.school.logo,
+      }),
+    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo],
+  );
+  // A side menu, popup or sheet is covering the page: hide the tab bar.
+  const [overlay, setOverlay] = useState(false);
+  const [pageBg, setPageBg] = useState<string | null>(null);
+  const bg = pageBg || (dark ? '#040913' : '#fff');
   const [startPath] = useState(() => (shell.signedInBefore(place.school.code) ? START_SIGNED_IN : loginPath));
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -130,6 +144,7 @@ function Portal({ place }: { place: Place }) {
         if (c.kind === 'navigate') go(c.path);
         if (c.kind === 'reload') web.current?.reload();
         if (c.kind === 'signOut') web.current?.injectJavaScript(SIGN_OUT_SCRIPT);
+        if (c.kind === 'toggleTheme') web.current?.injectJavaScript(TOGGLE_THEME_SCRIPT);
       }),
     [onCommand, go],
   );
@@ -187,6 +202,13 @@ function Portal({ place }: { place: Place }) {
         case 'external':
           openExternal(msg.url);
           break;
+        case 'overlay':
+          setOverlay(msg.open);
+          break;
+        case 'theme':
+          setDark(msg.dark);
+          setPageBg(msg.bg && /^rgb\(\d+,\d+,\d+\)$/.test(msg.bg) ? msg.bg : null);
+          break;
         case 'download':
         case 'downloadUrl':
           setBusy(true);
@@ -201,7 +223,7 @@ function Portal({ place }: { place: Place }) {
           break;
       }
     },
-    [setPath, setUser, schoolApi],
+    [setPath, setUser, setDark, schoolApi],
   );
 
   const onShouldStart = useCallback((req: ShouldStartLoadRequest) => {
@@ -248,7 +270,8 @@ function Portal({ place }: { place: Place }) {
   const tabWidth = pillWidth > 0 ? (pillWidth - PILL_PAD * 2) / (TABS.length + 1) : 0;
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#fff', paddingTop: insets.top, paddingBottom: keyboard }}>
+    <View style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top, paddingBottom: keyboard }}>
+      <StatusBar style={dark ? 'light' : 'dark'} />
       {progress > 0 && progress < 1 && loaded ? (
         <View style={[styles.progress, { top: insets.top, width: `${Math.round(progress * 100)}%` }]} />
       ) : null}
@@ -275,7 +298,8 @@ function Portal({ place }: { place: Place }) {
         domStorageEnabled
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
-        allowsBackForwardNavigationGestures
+        // Off: a swipe from the left edge opens the portal's side menu instead.
+        allowsBackForwardNavigationGestures={false}
         pullToRefreshEnabled
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}
@@ -289,17 +313,18 @@ function Portal({ place }: { place: Place }) {
         webviewDebuggingEnabled={__DEV__}
       />
 
-      {tabBar ? (
-        <View style={[styles.pillShadow, { bottom: pillBottom }]} pointerEvents="box-none">
-          <View style={styles.pill} onLayout={(e) => setPillWidth(e.nativeEvent.layout.width)}>
+      {tabBar && !overlay ? (
+        <View style={[styles.pillShadow, dark && styles.pillShadowDark, { bottom: pillBottom }]} pointerEvents="box-none">
+          <View style={[styles.pill, dark && styles.pillDark]} onLayout={(e) => setPillWidth(e.nativeEvent.layout.width)}>
             {Platform.OS === 'ios' ? (
-              <BlurView tint="systemChromeMaterialLight" intensity={90} style={StyleSheet.absoluteFill} />
+              <BlurView tint={dark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'} intensity={90} style={StyleSheet.absoluteFill} />
             ) : null}
             {pillWidth > 0 && tabIndex >= 0 ? (
               <Animated.View
                 pointerEvents="none"
                 style={[
                   styles.capsule,
+                  dark && styles.capsuleDark,
                   { left: PILL_PAD + 3, width: tabWidth - 6, transform: [{ translateX: capsuleX }] },
                 ]}
               />
@@ -310,6 +335,7 @@ function Portal({ place }: { place: Place }) {
                 icon={t.icon}
                 title={t.title}
                 active={tab === t.key}
+                dark={dark}
                 onPress={() => {
                   Haptics.selectionAsync().catch(() => null);
                   go(t.path);
@@ -320,6 +346,7 @@ function Portal({ place }: { place: Place }) {
               icon="grid-outline"
               title="More"
               active={tab === 'more'}
+              dark={dark}
               onPress={() => {
                 Haptics.selectionAsync().catch(() => null);
                 router.push('/more');
@@ -328,7 +355,7 @@ function Portal({ place }: { place: Place }) {
           </View>
         </View>
       ) : (
-        <View style={{ height: keyboard ? 0 : insets.bottom, backgroundColor: '#fff' }} />
+        <View style={{ height: keyboard ? 0 : insets.bottom, backgroundColor: bg }} />
       )}
 
       {loading && !loaded ? (
@@ -376,13 +403,17 @@ function TabButton({
   icon,
   title,
   active,
+  dark,
   onPress,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   title: string;
   active: boolean;
+  dark?: boolean;
   onPress: () => void;
 }) {
+  const on = dark ? '#F1F5F9' : colors.primary;
+  const off = dark ? '#94A3B8' : colors.muted;
   const filled = (active ? String(icon).replace('-outline', '') : icon) as React.ComponentProps<typeof Ionicons>['name'];
   return (
     <Pressable
@@ -392,8 +423,8 @@ function TabButton({
       accessibilityState={{ selected: active }}
       accessibilityLabel={title}>
       <View style={styles.tabInner}>
-        <Ionicons name={filled} size={21} color={active ? colors.primary : colors.muted} />
-        <Text numberOfLines={1} style={[styles.tabText, { color: active ? colors.primary : colors.muted, fontWeight: active ? '700' : '500' }]}>{title}</Text>
+        <Ionicons name={filled} size={21} color={active ? on : off} />
+        <Text numberOfLines={1} style={[styles.tabText, { color: active ? on : off, fontWeight: active ? '700' : '500' }]}>{title}</Text>
       </View>
     </Pressable>
   );
@@ -428,6 +459,9 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(28,37,64,0.10)',
     backgroundColor: Platform.OS === 'ios' ? 'rgba(255,255,255,0.35)' : 'transparent',
   },
+  pillShadowDark: { backgroundColor: Platform.OS === 'ios' ? 'transparent' : 'rgba(17,24,39,0.96)', shadowOpacity: 0.4 },
+  pillDark: { borderColor: 'rgba(255,255,255,0.10)', backgroundColor: Platform.OS === 'ios' ? 'rgba(15,23,42,0.35)' : 'transparent' },
+  capsuleDark: { backgroundColor: 'rgba(255,255,255,0.12)' },
   tab: { flex: 1, alignItems: 'center', justifyContent: 'center', height: '100%' },
   tabInner: { alignItems: 'center', justifyContent: 'center', gap: 1 },
   // Soft, fully rounded capsule behind the selected tab (no hard box edges).
