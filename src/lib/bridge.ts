@@ -130,11 +130,12 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     // Menu button: a larger three-line icon.
     "html.in-edureone-app .app-topbar [data-sidebar=trigger]{width:2.5rem!important;height:2.5rem!important;color:var(--foreground)!important}" +
     "html.in-edureone-app .app-topbar [data-sidebar=trigger] svg{width:24px!important;height:24px!important}" +
-    // Menus (profile etc.) open as a bottom sheet instead of a floating box.
-    "html.in-edureone-app [data-radix-popper-content-wrapper]:has(>[role=menu]){position:fixed!important;transform:none!important;left:0!important;right:0!important;top:auto!important;bottom:0!important;min-width:0!important;z-index:2147482000!important}" +
-    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:100%!important;max-width:none!important;max-height:70vh!important;border-radius:22px 22px 0 0!important;" +
-      "padding:10px 12px calc(14px + env(safe-area-inset-bottom))!important;box-shadow:0 0 0 100vmax rgba(10,14,28,.42)!important;animation:edureone-up .22s cubic-bezier(.2,.8,.2,1)!important}" +
-    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu] [role=menuitem]{min-height:48px;font-size:15px!important;border-radius:12px}" +
+    // Menus (profile etc.): a dropdown pinned under the top bar at the right,
+    // so it never opens above the screen when the page is scrolled.
+    "html.in-edureone-app [data-radix-popper-content-wrapper]:has(>[role=menu]){position:fixed!important;transform:none!important;top:calc(3.5rem + 6px)!important;right:10px!important;left:auto!important;bottom:auto!important;z-index:2147482000!important}" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:min(17rem,calc(100vw - 20px))!important;max-height:calc(100vh - 5rem)!important;border-radius:16px!important;" +
+      "padding:6px!important;box-shadow:0 12px 40px rgba(10,14,28,.22),0 0 0 1px rgba(28,37,64,.06)!important}" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu] [role=menuitem]{min-height:44px;font-size:15px!important;border-radius:10px}" +
     // Home stat cards are links.
     ".edureone-kpi{cursor:pointer;transition:transform .12s}.edureone-kpi:active{transform:scale(.97)}" +
     ".edureone-hidden{display:none!important}" +
@@ -809,7 +810,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],[role=menu][data-state=open],.edureone-sheet,.edureone-confirm");
+    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
