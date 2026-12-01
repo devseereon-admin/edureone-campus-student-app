@@ -6,6 +6,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import * as Linking from 'expo-linking';
+import * as Print from 'expo-print';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -205,6 +206,10 @@ function Portal({ place }: { place: Place }) {
         case 'overlay':
           setOverlay(msg.open);
           break;
+        case 'print':
+          // Print / receipt pages: the phone's own print screen (also saves as PDF).
+          Print.printAsync({ html: msg.html }).catch(() => null);
+          break;
         case 'theme':
           setDark(msg.dark);
           setPageBg(msg.bg && /^rgb\(\d+,\d+,\d+\)$/.test(msg.bg) ? msg.bg : null);
@@ -228,6 +233,12 @@ function Portal({ place }: { place: Place }) {
 
   const onShouldStart = useCallback((req: ShouldStartLoadRequest) => {
     const url = req.url || '';
+    // A file (PDF, image) the portal tries to show in place of the page: open
+    // it as a file instead, so the portal stays and there is a way back.
+    if (/^(blob:|data:)/i.test(url) && req.isTopFrame !== false) {
+      web.current?.injectJavaScript(`window.__edureoneSendBlob && window.__edureoneSendBlob(${JSON.stringify(url)}); true;`);
+      return false;
+    }
     if (/^(https?:|about:|blob:|data:|javascript:)/i.test(url)) return true;
     // upi://, tel:, mailto:, intent:, whatsapp: ... belong to other apps.
     Linking.openURL(url).catch(() => null);
@@ -298,8 +309,7 @@ function Portal({ place }: { place: Place }) {
         domStorageEnabled
         sharedCookiesEnabled
         thirdPartyCookiesEnabled
-        // Off: a swipe from the left edge opens the portal's side menu instead.
-        allowsBackForwardNavigationGestures={false}
+        allowsBackForwardNavigationGestures
         pullToRefreshEnabled
         allowsInlineMediaPlayback
         setSupportMultipleWindows={false}

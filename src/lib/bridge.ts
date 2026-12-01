@@ -13,7 +13,9 @@
  *   - lets the shell navigate the portal without reloading it
  *   - hides the portal's own mobile bottom bar (the native tab bar replaces it)
  *   - closes the side menu after a page is picked, plus small phone styling
- *   - school name and logo in the top bar, side menu opens with a swipe
+ *   - school logo in the top bar, a three-line menu button
+ *   - phone layouts for the timetable and wide tables (fees, wallet...)
+ *   - print / receipt windows become native print or file preview
  *   - asks before the academic year is changed
  *   - list items (notices, materials, events...) open when tapped
  *   - tells the shell when a menu or sheet covers the page, and light / dark
@@ -28,6 +30,7 @@ export type BridgeMessage =
   | { type: 'downloadUrl'; url: string; name: string; token?: string | null }
   | { type: 'external'; url: string }
   | { type: 'overlay'; open: boolean }
+  | { type: 'print'; html: string; title?: string }
   | { type: 'theme'; dark: boolean; bg?: string | null }
   | { type: 'error'; message: string };
 
@@ -124,6 +127,50 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app .app-topbar button[role=combobox]{width:auto!important;padding:0 .625rem!important;font-size:12.5px}" +
     // Light / dark moves to the app's More screen, giving the school name room.
     "html.in-edureone-app .app-topbar [aria-label='Toggle theme']{display:none!important}" +
+    // Menu button: a larger three-line icon.
+    "html.in-edureone-app .app-topbar [data-sidebar=trigger]{width:2.5rem!important;height:2.5rem!important;color:var(--foreground)!important}" +
+    "html.in-edureone-app .app-topbar [data-sidebar=trigger] svg{width:24px!important;height:24px!important}" +
+    // Menus (profile etc.) open as a bottom sheet instead of a floating box.
+    "html.in-edureone-app [data-radix-popper-content-wrapper]:has(>[role=menu]){position:fixed!important;transform:none!important;left:0!important;right:0!important;top:auto!important;bottom:0!important;min-width:0!important;z-index:2147482000!important}" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:100%!important;max-width:none!important;max-height:70vh!important;border-radius:22px 22px 0 0!important;" +
+      "padding:10px 12px calc(14px + env(safe-area-inset-bottom))!important;box-shadow:0 0 0 100vmax rgba(10,14,28,.42)!important;animation:edureone-up .22s cubic-bezier(.2,.8,.2,1)!important}" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu] [role=menuitem]{min-height:48px;font-size:15px!important;border-radius:12px}" +
+    // Home stat cards are links.
+    ".edureone-kpi{cursor:pointer;transition:transform .12s}.edureone-kpi:active{transform:scale(.97)}" +
+    ".edureone-hidden{display:none!important}" +
+    // Phone layout for wide tables (fees, wallet, history...).
+    ".et-list{display:flex;flex-direction:column;gap:8px;padding:12px}" +
+    ".et-bar{display:flex;align-items:center;gap:10px;padding:4px 4px 6px;font-size:14px;font-weight:600;color:var(--foreground);cursor:pointer}" +
+    ".et-card{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:14px;background:var(--card);color:var(--foreground);cursor:pointer;transition:background-color .15s,border-color .15s}" +
+    ".et-card.et-sel{border-color:var(--primary);background:color-mix(in oklch,var(--primary) 8%,var(--card))}" +
+    ".et-card.et-off{opacity:.6;cursor:default}" +
+    ".et-check{width:22px;height:22px;border-radius:7px;border:2px solid color-mix(in oklch,var(--foreground) 28%,transparent);flex:0 0 auto;display:flex;align-items:center;justify-content:center}" +
+    ".et-sel>.et-check{background:var(--primary);border-color:var(--primary)}" +
+    ".et-check svg{width:14px;height:14px;stroke:var(--primary-foreground);stroke-width:3;fill:none;stroke-linecap:round;stroke-linejoin:round;opacity:0}" +
+    ".et-sel>.et-check svg{opacity:1}" +
+    ".et-main{flex:1 1 auto;min-width:0}.et-title{font-size:15px;font-weight:600;line-height:1.3}" +
+    ".et-sub{font-size:12.5px;color:var(--muted-foreground);margin-top:2px}" +
+    ".et-extra{font-size:12.5px;color:var(--muted-foreground);margin-top:4px;display:flex;flex-wrap:wrap;gap:2px 12px}" +
+    ".et-extra b{font-weight:600;color:var(--foreground)}" +
+    ".et-side{text-align:right;flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px}" +
+    ".et-amt{font-size:15.5px;font-weight:700;white-space:nowrap}" +
+    ".et-pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--muted);color:var(--muted-foreground);white-space:nowrap}" +
+    ".et-pill.ok{background:#dcfce7;color:#166534}.et-pill.warn{background:#fef3c7;color:#92400e}.et-pill.bad{background:#fee2e2;color:#991b1b}" +
+    "html.dark .et-pill.ok{background:rgba(34,197,94,.18);color:#86efac}html.dark .et-pill.warn{background:rgba(245,158,11,.18);color:#fcd34d}html.dark .et-pill.bad{background:rgba(239,68,68,.18);color:#fca5a5}" +
+    ".et-btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}" +
+    ".et-btns button{height:32px;padding:0 12px;border-radius:9px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:13px;font-weight:600}" +
+    ".et-empty{padding:16px;text-align:center;font-size:13px;color:var(--muted-foreground)}" +
+    // Timetable: day chips and that day's periods.
+    ".tt-days{display:flex;gap:6px;overflow-x:auto;padding:12px 14px 6px;scrollbar-width:none}.tt-days::-webkit-scrollbar{display:none}" +
+    ".tt-day{flex:0 0 auto;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:13px;font-weight:600}" +
+    ".tt-day.on{background:var(--primary);color:var(--primary-foreground);border-color:transparent}" +
+    ".tt-list{display:flex;flex-direction:column;gap:8px;padding:8px 14px 14px}" +
+    ".tt-row{display:flex;gap:12px;align-items:stretch}" +
+    ".tt-time{width:54px;flex:0 0 auto;font-size:13px;font-weight:600;padding-top:9px;color:var(--foreground)}" +
+    ".tt-time span{display:block;font-size:11.5px;font-weight:400;color:var(--muted-foreground)}" +
+    ".tt-slot{flex:1 1 auto;min-width:0;min-height:0!important;border:1px solid color-mix(in oklch,var(--foreground) 10%,transparent);border-radius:12px!important;padding:10px 12px!important}" +
+    ".tt-slot .truncate{white-space:normal!important;overflow:visible!important}" +
+    ".tt-free{flex:1 1 auto;border:1px dashed var(--border);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted-foreground)}" +
     // Tappable list items.
     ".edureone-tap{cursor:pointer;transition:background-color .15s}" +
     ".edureone-tap:active{background-color:color-mix(in oklch,var(--primary) 9%,transparent)!important}" +
@@ -250,41 +297,6 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     if (trig && trig.parentNode === bar) bar.insertBefore(el, trig.nextSibling);
     else bar.insertBefore(el, bar.firstChild);
   };
-
-  /* ---- side menu: open with a swipe from the left, close with a swipe back ---- */
-  var hScroller = function (n) {
-    for (; n && n.nodeType === 1 && n !== document.body; n = n.parentElement) {
-      if (n.scrollWidth > n.clientWidth + 2) {
-        var o = getComputedStyle(n).overflowX;
-        if (o === "auto" || o === "scroll") return n;
-      }
-    }
-    return null;
-  };
-  var swipe = null;
-  document.addEventListener("touchstart", function (e) {
-    swipe = null;
-    if (e.touches.length !== 1) return;
-    var t = e.touches[0], open = menuOpen();
-    if (!open) {
-      if (!q(".app-topbar [data-sidebar=trigger]")) return;
-      if (q("[role=dialog],[role=alertdialog],[role=listbox],.edureone-sheet,.edureone-confirm")) return;
-    }
-    swipe = { x: t.clientX, y: t.clientY, open: open, edge: t.clientX < 28, scroller: open ? null : hScroller(e.target) };
-  }, { passive: true, capture: true });
-  document.addEventListener("touchmove", function (e) {
-    if (!swipe || swipe.done || !e.touches.length) return;
-    var t = e.touches[0], dx = t.clientX - swipe.x, dy = Math.abs(t.clientY - swipe.y);
-    if (dy > 36 && dy > Math.abs(dx)) { swipe = null; return; }
-    if (!swipe.open && dx > (swipe.edge ? 32 : 70) && dx > dy * 2 &&
-        (swipe.edge || (!swipe.scroller && swipe.x < window.innerWidth * 0.6))) {
-      swipe.done = true;
-      openMenu();
-    } else if (swipe.open && dx < -56 && -dx > dy * 2) {
-      swipe.done = true;
-      closeMenu();
-    }
-  }, { passive: true, capture: true });
 
   /* ---- popups drawn by the app ---- */
   var guardLayer = function (el) {
@@ -522,6 +534,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   document.addEventListener("click", function (e) {
     var t = e.target;
     if (!t || !t.closest || e.defaultPrevented) return;
+    var kpi = t.closest(".edureone-kpi");
+    if (kpi && !t.closest("a[href],button")) { window.__edureoneNavigate(kpi.getAttribute("data-edureone-kpi")); return; }
     var row = t.closest(".edureone-tap");
     if (!row || t.closest("a[href]," + CONTROLS + ",label,[role=button],[role=menuitem]")) return;
     var card = row.closest(".rounded-xl.border");
@@ -534,7 +548,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       window.__edureoneNavigate(link.pathname + link.search);
       return;
     }
-    openSheet(row, card);
+    // Pages that open their own popup for an item (e.g. gate pass) keep it.
+    setTimeout(function () { if (!q("[role=dialog][data-state=open]")) openSheet(row, card); }, 200);
   });
   // After arriving from the home page: find that item, show it, open it.
   var focusItem = function () {
@@ -556,6 +571,231 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     setTimeout(function () { openSheet(hit, hit.closest(".rounded-xl.border")); }, 450);
   };
 
+  /* ---- menu button: three lines ---- */
+  var fixMenuIcon = function () {
+    var svg = q(".app-topbar [data-sidebar=trigger] svg");
+    if (!svg || svg.getAttribute("data-edureone") === "menu") return;
+    svg.setAttribute("data-edureone", "menu");
+    svg.innerHTML = '<line x1="4" x2="20" y1="6" y2="6"></line><line x1="4" x2="20" y1="12" y2="12"></line><line x1="4" x2="20" y1="18" y2="18"></line>';
+  };
+
+  /* ---- home page: stat cards open their page ---- */
+  var KPI = [[/attendance/, "/student/attendance"], [/assignment/, "/student/assignments"], [/exam/, "/student/exams"],
+    [/material/, "/student/materials"], [/result|grade/, "/student/results"], [/notice/, "/student/notices"],
+    [/fee|due|paid/, "/student/fees"], [/book|library/, "/student/library"], [/wallet/, "/student/wallet"]];
+  var markKpis = function () {
+    if (location.pathname.indexOf("dashboard") < 0) return;
+    var icons = document.querySelectorAll("main .flex.justify-between>div.rounded-lg.justify-center:last-child");
+    for (var i = 0; i < icons.length; i++) {
+      var card = icons[i].closest(".rounded-xl");
+      if (!card || card.hasAttribute("data-edureone-kpi")) continue;
+      var label = textOf(icons[i].parentNode.firstElementChild).toLowerCase(), to = "";
+      for (var k = 0; k < KPI.length && !to; k++) if (KPI[k][0].test(label)) to = KPI[k][1];
+      card.setAttribute("data-edureone-kpi", to);
+      if (to) card.classList.add("edureone-kpi");
+    }
+  };
+
+  /* ---- sections the app does not show ---- */
+  var HIDDEN_CARDS = [/^section change request/i];
+  var hideCards = function () {
+    var cards = document.querySelectorAll("main .rounded-xl.border:not(.edureone-hidden)");
+    for (var i = 0; i < cards.length; i++) {
+      var head = textOf(cards[i].firstElementChild);
+      for (var k = 0; k < HIDDEN_CARDS.length; k++) if (HIDDEN_CARDS[k].test(head)) cards[i].classList.add("edureone-hidden");
+    }
+  };
+
+  /* ---- wide tables become cards on the phone ---- */
+  var CHECK_SVG = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+  var isChecked = function (cb) {
+    return !!cb && (cb.checked === true || cb.getAttribute("data-state") === "checked" || cb.getAttribute("aria-checked") === "true");
+  };
+  var checkboxIn = function (n) { return n && n.querySelector("[role=checkbox],input[type=checkbox]"); };
+  var pillTone = function (t) {
+    t = t.toLowerCase();
+    if (/paid|returned|credit|present|active|approved|complete|success/.test(t)) return "ok";
+    if (/overdue|failed|absent|rejected|cancel/.test(t)) return "bad";
+    if (/due|pending|partial|out|unpaid|waiting/.test(t)) return "warn";
+    return "";
+  };
+  var el = function (tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  var renderTable = function (table, host) {
+    var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), textOf);
+    var rows = table.querySelectorAll("tbody tr");
+    var sig = heads.join("|") + "#" + Array.prototype.map.call(rows, function (r) {
+      var cb = checkboxIn(r);
+      return textOf(r) + (cb ? (isChecked(cb) ? "1" : "0") + (cb.disabled ? "d" : "") : "");
+    }).join("#") + (isChecked(checkboxIn(table.querySelector("thead"))) ? "A" : "");
+    var box = host.previousElementSibling;
+    if (!box || !box.classList.contains("et-list")) {
+      box = el("div", "et-list");
+      host.parentNode.insertBefore(box, host);
+    }
+    if (box.getAttribute("data-sig") === sig) return;
+    box.setAttribute("data-sig", sig);
+    box.innerHTML = "";
+    var find = function (re) { for (var i = 0; i < heads.length; i++) if (re.test(heads[i])) return i; return -1; };
+    var titleCol = find(/component|fee head|particular|title|subject|description|reason|item|purpose|account|book|name/i);
+    var amtCol = find(/due|balance|payable|net|amount/i);
+    if (amtCol < 0) amtCol = find(/total|paid|fee$|credit|debit|fine/i);
+    var statusCol = find(/status/i);
+    var subCols = [];
+    heads.forEach(function (h, i) { if (/month|date|period|term|instal|day|time|pass no/i.test(h) && i !== titleCol) subCols.push(i); });
+    var allCb = checkboxIn(table.querySelector("thead"));
+    if (allCb) {
+      var bar = el("div", "et-bar" + (isChecked(allCb) ? " et-sel" : ""));
+      var c0 = el("span", "et-check"); c0.innerHTML = CHECK_SVG;
+      bar.appendChild(c0); bar.appendChild(el("span", "", "Select all"));
+      bar.addEventListener("click", function () { allCb.click(); setTimeout(schedule, 60); });
+      box.appendChild(bar);
+    }
+    Array.prototype.forEach.call(rows, function (r) {
+      var cells = r.cells;
+      if (!cells || cells.length < 2) {
+        if (textOf(r)) box.appendChild(el("div", "et-empty", textOf(r)));
+        return;
+      }
+      var cb = checkboxIn(r);
+      var card = el("div", "et-card" + (isChecked(cb) ? " et-sel" : "") + (cb && cb.disabled ? " et-off" : ""));
+      if (cb) {
+        var c = el("span", "et-check"); c.innerHTML = CHECK_SVG;
+        card.appendChild(c);
+        if (!cb.disabled) card.addEventListener("click", function (e) {
+          if (e.target.closest("button")) return;
+          cb.click();
+          setTimeout(schedule, 60);
+        });
+      } else {
+        // Rows that open something on the website (e.g. a gate pass) do the same here.
+        card.addEventListener("click", function (e) { if (!e.target.closest("button")) r.click(); });
+      }
+      var main = el("div", "et-main"), side = el("div", "et-side");
+      var used = {}, tCol = titleCol;
+      if (tCol < 0 || !textOf(cells[tCol])) {
+        for (var i = 0; i < cells.length; i++) if (!checkboxIn(cells[i]) && textOf(cells[i]) && i !== amtCol && i !== statusCol) { tCol = i; break; }
+      }
+      used[tCol] = 1;
+      main.appendChild(el("div", "et-title", textOf(cells[tCol]) || "—"));
+      var sub = [];
+      subCols.forEach(function (i) { if (cells[i] && textOf(cells[i]) && !used[i]) { sub.push(textOf(cells[i])); used[i] = 1; } });
+      if (sub.length) main.appendChild(el("div", "et-sub", sub.join(" · ")));
+      if (amtCol >= 0 && cells[amtCol]) { side.appendChild(el("div", "et-amt", textOf(cells[amtCol]))); used[amtCol] = 1; }
+      if (statusCol >= 0 && cells[statusCol] && textOf(cells[statusCol])) {
+        var st = textOf(cells[statusCol]);
+        side.appendChild(el("span", "et-pill " + pillTone(st), st));
+        used[statusCol] = 1;
+      }
+      var extra = el("div", "et-extra"), btns = el("div", "et-btns");
+      for (var j = 0; j < cells.length; j++) {
+        var cell = cells[j];
+        cell.querySelectorAll("button:not([role=checkbox])").forEach(function (bt) {
+          var label = textOf(bt) || bt.getAttribute("title") || bt.getAttribute("aria-label");
+          if (!label) return;
+          var b = el("button", "", label);
+          b.type = "button";
+          b.disabled = bt.disabled;
+          b.addEventListener("click", function (e) { e.stopPropagation(); bt.click(); });
+          btns.appendChild(b);
+        });
+        if (used[j] || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
+        var item = el("span");
+        if (heads[j]) item.appendChild(el("span", "", heads[j] + " "));
+        item.appendChild(el("b", "", textOf(cell)));
+        extra.appendChild(item);
+      }
+      if (extra.childNodes.length) main.appendChild(extra);
+      if (btns.childNodes.length) main.appendChild(btns);
+      card.appendChild(main);
+      if (side.childNodes.length) card.appendChild(side);
+      box.appendChild(card);
+    });
+  };
+  var tableCards = function () {
+    var tables = document.querySelectorAll("main table");
+    for (var i = 0; i < tables.length; i++) {
+      var t = tables[i];
+      if (t.closest("[role=dialog]")) continue;
+      var host = t.parentElement && /overflow/.test(t.parentElement.className) ? t.parentElement : t;
+      if (t.getAttribute("data-edureone-cards") !== "1") {
+        var filled = t.querySelector("tbody tr td+td");
+        if (!filled) continue;
+        var wide = t.scrollWidth > host.clientWidth + 4 || !!checkboxIn(t.querySelector("tbody"));
+        if (!wide) continue;
+        t.setAttribute("data-edureone-cards", "1");
+        host.classList.add("edureone-hidden");
+      }
+      renderTable(t, host);
+    }
+  };
+
+  /* ---- timetable: one day at a time ---- */
+  var timetable = function () {
+    var grids = document.querySelectorAll("main div.grid");
+    for (var g = 0; g < grids.length; g++) {
+      var grid = grids[g], first = grid.firstElementChild;
+      if (!first || textOf(first).toLowerCase() !== "period") continue;
+      var m = (grid.style.gridTemplateColumns || "").match(/repeat\\((\\d+)/);
+      var D = m ? +m[1] : 0;
+      if (!D) continue;
+      var host = grid.parentElement;
+      var kids = grid.children, heads = [], today = 0;
+      for (var i = 1; i <= D; i++) {
+        var h = textOf(kids[i]);
+        if (/today/i.test(h)) today = i - 1;
+        heads.push(h.replace(/today/i, "").trim());
+      }
+      var box = host.previousElementSibling;
+      if (!box || !box.classList.contains("tt-box")) {
+        box = el("div", "tt-box");
+        box.setAttribute("data-day", String(today));
+        host.parentNode.insertBefore(box, host);
+        host.classList.add("edureone-hidden");
+      }
+      var day = +box.getAttribute("data-day") || 0;
+      if (day >= D) day = 0;
+      var sig = day + "#" + textOf(grid);
+      if (box.getAttribute("data-sig") === sig) continue;
+      box.setAttribute("data-sig", sig);
+      box.innerHTML = "";
+      var chips = el("div", "tt-days");
+      heads.forEach(function (h, idx) {
+        var c = el("button", "tt-day" + (idx === day ? " on" : ""), h + (idx === today && /today/i.test(textOf(kids[idx + 1])) ? " · Today" : ""));
+        c.type = "button";
+        c.addEventListener("click", (function (ix, bx) { return function () { bx.setAttribute("data-day", String(ix)); schedule(); }; })(idx, box));
+        chips.appendChild(c);
+      });
+      box.appendChild(chips);
+      var list = el("div", "tt-list");
+      for (var r = D + 1; r + D < kids.length + 1 && r < kids.length; r += D + 1) {
+        var timeCell = kids[r], cell = kids[r + 1 + day];
+        if (!timeCell || !cell) break;
+        var row = el("div", "tt-row");
+        var time = el("div", "tt-time");
+        var spans = timeCell.querySelectorAll("span");
+        time.appendChild(document.createTextNode(textOf(spans[0] || timeCell)));
+        if (spans[1]) time.appendChild(el("span", "", textOf(spans[1])));
+        row.appendChild(time);
+        var inner = cell.querySelector(".rounded-xl");
+        if (inner) {
+          var clone = inner.cloneNode(true);
+          clone.classList.remove("border", "edureone-tap");
+          clone.classList.add("tt-slot");
+          row.appendChild(clone);
+        } else {
+          row.appendChild(el("div", "tt-free", "Free"));
+        }
+        list.appendChild(row);
+      }
+      box.appendChild(list);
+    }
+  };
+
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;
   var bgColor = function () {
@@ -569,11 +809,16 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
+    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],[role=menu][data-state=open],.edureone-sheet,.edureone-confirm");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
     ensureBrand();
+    fixMenuIcon();
+    hideCards();
+    timetable();
+    tableCards();
+    markKpis();
     markRows();
     focusItem();
   };
@@ -584,7 +829,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     requestAnimationFrame(function () { scheduled = false; watch(); });
   };
   new MutationObserver(schedule).observe(document, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "class"]
+    childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "class", "disabled", "aria-checked", "checked"]
   });
   window.addEventListener("load", schedule);
 
@@ -664,7 +909,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       var last = decodeURIComponent(new URL(href, location.href).pathname.split("/").pop() || "");
       if (/\\.[a-z0-9]{2,5}$/i.test(last)) return last;
     } catch (e) {}
-    return "edureone-" + Date.now() + extFor(mime);
+    var page = (location.pathname.split("/").pop() || "edureone").replace(/[^a-z0-9-]/gi, "") || "edureone";
+    return page + "-" + new Date().toISOString().slice(0, 16).replace(/[T:]/g, "-") + extFor(mime);
   };
   var sendBlob = function (href, given) {
     var p = blobs[href] ? Promise.resolve(blobs[href]) : fetch(href).then(function (r) { return r.blob(); });
@@ -677,6 +923,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       reader.readAsDataURL(blob);
     }).catch(function (e) { post({ type: "error", message: "download failed: " + e }); });
   };
+  // The shell calls this when the page tries to navigate to a blob: / data: file.
+  window.__edureoneSendBlob = function (href) { sendBlob(href, null); };
   var sameOrigin = function (href) {
     try { return new URL(href, location.href).origin === location.origin; } catch (e) { return false; }
   };
@@ -702,10 +950,49 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     var a = ev.target && ev.target.closest && ev.target.closest("a[href]");
     if (a && handleAnchor(a)) { ev.preventDefault(); ev.stopPropagation(); }
   }, true);
+  // window.open("") + document.write(...) + print(): print and receipt pages.
+  // In the app there is no second window, so this stand-in collects the page
+  // and hands it to the phone's print screen (or opens the file it is sent to)
+  // while the portal stays where it was.
+  var fakeWindow = function () {
+    var html = "", timer = null, done = false;
+    var flush = function () {
+      clearTimeout(timer);
+      if (done || !html.trim()) return;
+      done = true;
+      var base = '<base href="' + location.origin + '/">';
+      var out = /<head[^>]*>/i.test(html) ? html.replace(/<head([^>]*)>/i, "<head$1>" + base) : base + html;
+      out = out.replace(/<script[\\s\\S]*?<\\/script>/gi, "");
+      var t = html.match(/<title>([^<]*)/i);
+      post({ type: "print", html: out, title: t ? t[1] : "" });
+    };
+    var doc = {
+      title: "",
+      write: function () { html += Array.prototype.join.call(arguments, ""); clearTimeout(timer); timer = setTimeout(flush, 500); },
+      writeln: function () { doc.write(Array.prototype.join.call(arguments, "") + "\\n"); },
+      open: function () { html = ""; return doc; },
+      close: function () { clearTimeout(timer); timer = setTimeout(flush, 80); }
+    };
+    var w = {
+      document: doc, closed: false, opener: window, location: {},
+      focus: function () {}, blur: function () {},
+      print: function () { flush(); },
+      close: function () { w.closed = true; },
+      addEventListener: function () {}, removeEventListener: function () {}
+    };
+    Object.defineProperty(w.location, "href", {
+      get: function () { return "about:blank"; },
+      set: function (u) { done = true; clearTimeout(timer); window.open(String(u), "_blank"); }
+    });
+    w.location.assign = w.location.replace = function (u) { w.location.href = u; };
+    return w;
+  };
   var origOpen = window.open.bind(window);
   window.open = function (url, target, features) {
     var href = typeof url === "string" ? url : (url && url.toString ? url.toString() : "");
-    if (isLocal(href)) { sendBlob(href, null); return null; }
+    if (!href || href === "about:blank") return fakeWindow();
+    // A stand-in window, so the portal does not fall back to replacing the page.
+    if (isLocal(href)) { sendBlob(href, null); return fakeWindow(); }
     if (/^https?:/i.test(href) && !sameOrigin(href)) { post({ type: "external", url: href }); return null; }
     return origOpen(url, target === "_blank" ? "_self" : target, features);
   };

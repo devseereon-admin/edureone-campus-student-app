@@ -8,7 +8,7 @@ import { SchoolBadge } from '@/components/school-picker';
 import { Row, SectionTitle, colors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
 import { MORE_LINKS } from '@/lib/portal-nav';
-import { type PushStatus, getPushStatus, onPushStatus, registerForPush, sendTestPush } from '@/lib/push';
+import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
 import { placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
@@ -34,23 +34,6 @@ function usePushStatus() {
 export default function More() {
   const shell = useShell();
   const push = usePushStatus();
-  const [testing, setTesting] = useState(false);
-  const testPush = async () => {
-    if (!shell.user) return;
-    setTesting(true);
-    try {
-      if (push.state !== 'registered') await registerForPush(shell.user);
-      if (getPushStatus().state !== 'registered') {
-        Alert.alert('Notifications', pushText(getPushStatus()));
-        return;
-      }
-      Alert.alert('Test notification', await sendTestPush(shell.user));
-    } catch (e) {
-      Alert.alert('Test notification failed', String((e as Error)?.message || e));
-    } finally {
-      setTesting(false);
-    }
-  };
   const open = (path: string) => {
     router.back();
     shell.send({ kind: 'navigate', path });
@@ -115,9 +98,6 @@ export default function More() {
       ) : null}
       <SectionTitle>Notifications</SectionTitle>
       <Text style={{ color: push.state === 'failed' || push.state === 'denied' ? colors.red : colors.muted, fontSize: 13 }}>{pushText(push)}</Text>
-      {shell.user ? (
-        <Row icon="paper-plane-outline" title={testing ? 'Sending...' : 'Send a test notification'} onPress={() => { if (!testing) testPush().catch(() => undefined); }} />
-      ) : null}
       <Row icon="notifications-outline" title="Notification settings" onPress={() => Linking.openSettings()} />
 
       <SectionTitle>{'Account & support'}</SectionTitle>
