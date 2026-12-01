@@ -113,11 +113,13 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app .app-topbar{flex-wrap:nowrap!important}" +
     "html.in-edureone-app .app-topbar>div.flex-1:empty{display:none!important}" +
     "html.in-edureone-app .app-topbar>.ml-auto{flex:0 0 auto;margin-left:0!important}" +
-    "#edureone-brand{display:flex;align-items:center;gap:.5rem;min-width:0;flex:1 1 auto;margin-left:.125rem;color:var(--foreground);cursor:pointer}" +
+    "#edureone-brand{display:flex;align-items:center;gap:.625rem;min-width:0;flex:1 1 auto;margin-left:.5rem;color:var(--foreground);cursor:pointer}" +
+    "html.in-edureone-app .app-topbar{padding-left:.75rem!important;padding-right:.75rem!important;gap:.375rem!important}" +
+    "#edureone-brand.eb-only .eb-logo{width:auto;height:42px;max-width:150px;border-radius:10px;padding:2px 4px;box-shadow:0 1px 3px rgba(28,37,64,.12),0 0 0 1px rgba(28,37,64,.06)}" +
     "#edureone-brand .eb-logo{width:30px;height:30px;border-radius:8px;background:#fff;flex:0 0 auto;object-fit:contain;padding:2px;box-shadow:0 0 0 1px rgba(28,37,64,.08)}" +
     "#edureone-brand .eb-ini{width:30px;height:30px;border-radius:8px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;background:var(--primary);color:var(--primary-foreground);font-size:11px;font-weight:700}" +
     "#edureone-brand .eb-text{min-width:0;display:flex;flex-direction:column;line-height:1.15}" +
-    "#edureone-brand .eb-name{font-weight:700;font-size:13px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}" +
+    "#edureone-brand .eb-name{font-weight:700;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     "#edureone-brand .eb-sub{font-size:10.5px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
     "html.in-edureone-app .app-topbar button[role=combobox]{width:auto!important;padding:0 .625rem!important;font-size:12.5px}" +
     // Light / dark moves to the app's More screen, giving the school name room.
@@ -217,6 +219,9 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     el.setAttribute("data-logo", String(logo || ""));
     var mark;
     if (logo) {
+      // Logo only: clean and roomy next to the menu button.
+      el.classList.add("eb-only");
+      el.setAttribute("aria-label", name);
       mark = document.createElement("img");
       mark.className = "eb-logo";
       mark.alt = "";
@@ -239,7 +244,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       txt.appendChild(sub);
     }
     el.appendChild(mark);
-    el.appendChild(txt);
+    if (!logo) el.appendChild(txt);
     el.addEventListener("click", openMenu);
     var trig = q("[data-sidebar=trigger]", bar);
     if (trig && trig.parentNode === bar) bar.insertBefore(el, trig.nextSibling);
