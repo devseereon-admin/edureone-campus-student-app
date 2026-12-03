@@ -90,8 +90,13 @@ export default function More() {
           <Row
             icon="git-branch-outline"
             title="Switch branch"
-            subtitle={shell.place?.branch ? `Now: ${shell.place.branch.name}` : 'If you work in more than one branch'}
-            onPress={() => open('/select-institute')}
+            subtitle={shell.place?.branch ? `Now: ${shell.place.branch.name}` : 'Pick the branch whose data you want to see'}
+            onPress={() => {
+              // Back to this school's branch list; you stay signed in, and the
+              // portal then shows the branch you pick.
+              router.back();
+              shell.changePlace();
+            }}
           />
           <Row icon="person-outline" title="My profile" onPress={() => open('/profile')} />
         </>
