@@ -1,14 +1,22 @@
 {
   "code": "SCHOOLCODE",
   "status": "draft",
-  "appName": "School Name",
-  "storeName": "School Name",
-  "schoolName": "Full Legal Name of the School",
+  "schoolName": "Full Name of the School",
   "shortName": "SCH",
   "city": "Bhubaneswar",
   "student": {
+    "appName": "School Parents",
+    "storeName": "School Parents",
     "bundleId": "com.seereon.schoolcode",
-    "scheme": "schoolcode"
+    "scheme": "schoolcode",
+    "loginPath": "/login/student"
+  },
+  "staff": {
+    "appName": "School Staff",
+    "storeName": "School Staff",
+    "bundleId": "com.seereon.schoolcode.staff",
+    "scheme": "schoolcodestaff",
+    "loginPath": "/login"
   },
   "colors": {
     "primary": "#1C2540",
@@ -22,9 +30,8 @@
   },
   "live": {
     "web": "https://school.edureonecampus.com",
-    "api": "https://api-school.edureonecampus.com/api/v1"
+    "api": "https://school-api.edureonecampus.com/api/v1"
   },
-  "loginPath": "/login/student",
   "logoUrl": "",
   "branches": [],
   "apple": {

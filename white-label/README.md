@@ -24,15 +24,12 @@ generated from `logo.png` and the colours by `apply-brand.py`. Copy
 
 | brand.json field | Meaning |
 |---|---|
-| `code` | School code in capitals (TSG). Also the Control Centre feed code, used to find branches, and the secret prefix `WL_<CODE>_` |
-| `appName` | Name under the icon on the phone (keep it under ~12 characters so it isn't cut off) |
-| `storeName` | Name on Google Play / App Store (max 30 characters) |
+| `code` | School code in capitals (TSG). Also the Control Centre feed code (used to find branches) and the secret prefix `WL_<CODE>_` |
 | `schoolName` | Full school name shown in the app |
-| `student.bundleId` | Store id, `com.seereon.<school>`. **Can never change** after the first upload |
-| `student.scheme` | Deep-link scheme, lower case (`tsgapp`) |
+| `student`, `staff` | One block per app: `appName` (name under the icon; long names get cut off on the home screen), `storeName` (max 30 characters), `bundleId` (`com.seereon.<school>`, **never changes** after the first upload), `scheme` (deep links, lower case), `loginPath` (`/login/student` or `/login`) |
 | `colors` | `primary` (buttons, tab bar), `accent` (links), `splashBackground`, `iconBackground` |
 | `staging`, `live` | `web` = portal address, `api` = API base ending in `/api/v1` |
-| `branches` | Leave `[]` to take branches from the Control Centre feed (by `code`), or list `{code, name, city}` |
+| `branches` | Leave `[]`: the school's login and branch switch work inside the portal as usual. Listing `{code, name, city}` adds a branch screen before login |
 | `apple.account` | `seereon` (publish from Seereon's Apple account) or `school` (school's own account; also set `apple.teamId` and add secrets `WL_<CODE>_ASC_KEY_ID`, `_ASC_ISSUER_ID`, `_ASC_KEY_P8`) |
 | `supportEmail` | Seereon address only (default `sales@seereon.co.in`) |
 | `privacyPolicyUrl` | Privacy policy that names this app |
@@ -43,7 +40,7 @@ the white-label build on pull requests. Never submit it to a store.
 ## Building (no command line)
 
 GitHub → **Actions** → **Build school app** → **Run workflow**: Brand `tsg`,
-Target `staging` or `live`, Store version, Build number (starts at 1 for each
+App `student` or `staff`, Target `staging` or `live`, Store version, Build number (starts at 1 for each
 school's app), Sign for the stores, Also build iOS.
 
 Results are the same as Edureone Campus: Android `.aab` (Play) and `.apk`
@@ -55,9 +52,11 @@ created in App Store Connect yet.
 
 Add the school's Android and iOS apps to the **same Firebase project** as
 Edureone Campus (so the school's server needs no new Firebase key), then save
-secrets `WL_<CODE>_GOOGLE_SERVICES_JSON` and `WL_<CODE>_GOOGLE_SERVICE_INFO_PLIST`.
+secrets `WL_<CODE>_GOOGLE_SERVICES_JSON` and `WL_<CODE>_GOOGLE_SERVICE_INFO_PLIST`
+(student app) and `WL_<CODE>_STAFF_GOOGLE_SERVICES_JSON` /
+`WL_<CODE>_STAFF_GOOGLE_SERVICE_INFO_PLIST` (staff app).
 
 ## Do not commit generated pictures
 
 `apply-brand.py` overwrites `assets/brand/` while building. Locally, run
-`git checkout assets/brand` afterwards so Edureone Campus keeps its own icons.
+`git checkout assets/brand teacher-app/assets/brand` afterwards so Edureone Campus keeps its own icons.

@@ -15,10 +15,12 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { WHITE_LABEL } from '@/lib/config';
+
 export const colors = {
-  primary: '#1C2540',
+  primary: WHITE_LABEL?.colors?.primary || '#1C2540',
   primarySoft: '#E8EBF3',
-  accent: '#2073B8',
+  accent: WHITE_LABEL?.colors?.accent || '#2073B8',
   gold: '#C9A646',
   green: '#2E7D32',
   greenSoft: '#E6F2E7',

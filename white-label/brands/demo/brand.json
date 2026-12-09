@@ -1,14 +1,22 @@
 {
   "code": "DEMO",
   "status": "test",
-  "appName": "Demo School",
-  "storeName": "Demo School",
   "schoolName": "Demo School (Edureone white-label test)",
   "shortName": "DEMO",
   "city": "Odisha",
   "student": {
+    "appName": "Demo School",
+    "storeName": "Demo School",
     "bundleId": "com.seereon.demoschool",
-    "scheme": "demoschool"
+    "scheme": "demoschool",
+    "loginPath": "/login/student"
+  },
+  "staff": {
+    "appName": "Demo Staff",
+    "storeName": "Demo Staff",
+    "bundleId": "com.seereon.demoschool.staff",
+    "scheme": "demoschoolstaff",
+    "loginPath": "/login"
   },
   "colors": {
     "primary": "#7A1F2B",
@@ -24,7 +32,6 @@
     "web": "https://mps.edureonecampus.com",
     "api": "https://api-live.edureonecampus.com/api/v1"
   },
-  "loginPath": "/login/student",
   "logoUrl": "",
   "branches": [],
   "apple": {

@@ -24,17 +24,16 @@ const BUILD = Number(process.env.APP_BUILD_NUMBER || '1');
  * name, ids, colours and ONE fixed school (no school picker). Without
  * APP_BRAND this is the shared Edureone Campus app, unchanged.
  */
+type BrandApp = { appName: string; bundleId: string; scheme: string; loginPath?: string };
 type Brand = {
   code: string;
-  appName: string;
   schoolName: string;
   shortName?: string;
   city?: string;
-  student: { bundleId: string; scheme: string };
+  student: BrandApp;
   colors?: { primary?: string; accent?: string; splashBackground?: string; iconBackground?: string };
   staging?: { web?: string; api?: string };
   live?: { web?: string; api?: string };
-  loginPath?: string;
   logoUrl?: string;
   branches?: unknown[];
   supportEmail?: string;
@@ -47,7 +46,7 @@ const brand: Brand | null = BRAND_ID
   : null;
 const TARGET = process.env.APP_TARGET === 'live' ? 'live' : 'staging';
 
-const APP_NAME = brand?.appName || 'Edureone Campus';
+const APP_NAME = brand?.student.appName || 'Edureone Campus';
 const BUNDLE_ID = brand?.student.bundleId || process.env.APP_BUNDLE_ID || 'com.seereon.edureon';
 const SCHEME = brand?.student.scheme || 'edureon';
 const PRIMARY = brand?.colors?.primary || '#1C2540';
@@ -168,7 +167,7 @@ const config: ExpoConfig = {
               logo_url: brand.logoUrl || undefined,
               web_url: brand[TARGET]?.web,
               api_url: brand[TARGET]?.api,
-              login_path: brand.loginPath || '/login/student',
+              login_path: brand.student.loginPath || '/login/student',
               branches: brand.branches || [],
             },
           },

@@ -8,10 +8,10 @@ import { SchoolBadge } from '@/components/school-picker';
 import { Row, SectionTitle, useColors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
 import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
-import { placeSubtitle, placeTitle } from '@/lib/schools';
+import { FIXED_SCHOOL, placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
-const PRIVACY_URL = 'https://edureonecampus.com/privacy-policy';
+const PRIVACY_URL = BRAND.privacyPolicyUrl;
 
 function pushText(s: PushStatus): string {
   switch (s.state) {
@@ -47,6 +47,8 @@ export default function More() {
       contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
       {shell.place ? (
         <Pressable
+          // A school's own app has one school: nothing to switch to.
+          disabled={!!FIXED_SCHOOL}
           onPress={() => {
             router.back();
             router.push('/schools');
@@ -69,9 +71,9 @@ export default function More() {
                 Signed in as {shell.user.name}
               </Text>
             ) : null}
-            <Text style={[styles.switchText, { color: colors.accent }]}>Switch or add school</Text>
+            {FIXED_SCHOOL ? null : <Text style={[styles.switchText, { color: colors.accent }]}>Switch or add school</Text>}
           </View>
-          <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          {FIXED_SCHOOL ? null : <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
         </Pressable>
       ) : null}
 
