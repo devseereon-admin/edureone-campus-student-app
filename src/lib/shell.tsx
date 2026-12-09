@@ -1,6 +1,7 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { BRAND } from './config';
 import { registerForPush, unregisterPush, type WebSession } from './push';
 import { BUILT_IN, type Place, placeFor, placeKey } from './schools';
 import { KEYS, getItem, getJSON, removeItem, setItem, setJSON } from './storage';
@@ -152,7 +153,7 @@ export function ShellProvider({ children }: { children: ReactNode }) {
 
   const unlock = useCallback(async () => {
     const result = await LocalAuthentication.authenticateAsync({
-      promptMessage: 'Unlock Edureone Campus',
+      promptMessage: `Unlock ${BRAND.product}`,
       fallbackLabel: 'Use passcode',
       cancelLabel: 'Cancel',
     });

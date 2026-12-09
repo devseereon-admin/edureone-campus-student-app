@@ -1,0 +1,36 @@
+{
+  "code": "TSG",
+  "status": "draft",
+  "appName": "TSG",
+  "storeName": "TSG",
+  "schoolName": "TSG",
+  "shortName": "TSG",
+  "city": "",
+  "student": {
+    "bundleId": "com.seereon.tsg",
+    "scheme": "tsgapp"
+  },
+  "colors": {
+    "primary": "#1C2540",
+    "accent": "#2073B8",
+    "splashBackground": "#FFFFFF",
+    "iconBackground": "#FFFFFF"
+  },
+  "staging": {
+    "web": "",
+    "api": ""
+  },
+  "live": {
+    "web": "",
+    "api": ""
+  },
+  "loginPath": "/login/student",
+  "logoUrl": "",
+  "branches": [],
+  "apple": {
+    "account": "seereon",
+    "teamId": ""
+  },
+  "supportEmail": "sales@seereon.co.in",
+  "privacyPolicyUrl": "https://edureonecampus.com/privacy-policy"
+}

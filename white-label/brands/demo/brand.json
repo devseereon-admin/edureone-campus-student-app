@@ -1,0 +1,37 @@
+{
+  "code": "DEMO",
+  "status": "test",
+  "appName": "Demo School",
+  "storeName": "Demo School",
+  "schoolName": "Demo School (Edureone white-label test)",
+  "shortName": "DEMO",
+  "city": "Odisha",
+  "student": {
+    "bundleId": "com.seereon.demoschool",
+    "scheme": "demoschool"
+  },
+  "colors": {
+    "primary": "#7A1F2B",
+    "accent": "#B8862E",
+    "splashBackground": "#FFFFFF",
+    "iconBackground": "#FFFFFF"
+  },
+  "staging": {
+    "web": "https://mps.edureone.com",
+    "api": "https://api-v2.edureone.com/api/v1"
+  },
+  "live": {
+    "web": "https://mps.edureonecampus.com",
+    "api": "https://api-live.edureonecampus.com/api/v1"
+  },
+  "loginPath": "/login/student",
+  "logoUrl": "",
+  "branches": [],
+  "apple": {
+    "account": "seereon",
+    "teamId": ""
+  },
+  "supportEmail": "sales@seereon.co.in",
+  "privacyPolicyUrl": "https://edureonecampus.com/privacy-policy",
+  "_note": "Test brand: opens the MPS portal with another name, colour and icon, to try the white-label build. Never submit it to a store."
+}

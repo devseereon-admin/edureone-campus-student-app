@@ -17,7 +17,8 @@ import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTyp
 import { Button, colors } from '@/components/ui';
 import { SIGN_OUT_SCRIPT, TOGGLE_THEME_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
 import { SchoolPicker } from '@/components/school-picker';
-import { type Place, placeKey } from '@/lib/schools';
+import { BRAND } from '@/lib/config';
+import { FIXED_SCHOOL, type Place, placeKey } from '@/lib/schools';
 import { openLocalFile } from '@/lib/files';
 import { START_SIGNED_IN, START_SIGNED_OUT, TABS, activeTab, showsTabBar } from '@/lib/portal-nav';
 import { useShell } from '@/lib/shell';
@@ -380,7 +381,7 @@ function Portal({ place }: { place: Place }) {
         <View style={{ height: keyboard ? 0 : insets.bottom, backgroundColor: bg }} />
       )}
 
-      {!shell.user && loaded && /^\/(login|otp|forgot|verify)/.test(shell.path) ? (
+      {!shell.user && loaded && /^\/(login|otp|forgot|verify)/.test(shell.path) && (!FIXED_SCHOOL || place.branch) ? (
         // Not signed in yet: a way back to the school / branch screens.
         <Pressable
           onPress={shell.changePlace}
@@ -391,7 +392,7 @@ function Portal({ place }: { place: Place }) {
           <Ionicons name="chevron-back" size={18} color={colors.primary} />
           <View style={{ flexShrink: 1 }}>
             <Text style={styles.changeTitle} numberOfLines={1}>
-              {place.branch ? 'Change school or branch' : 'Change school'}
+              {FIXED_SCHOOL ? 'Change branch' : place.branch ? 'Change school or branch' : 'Change school'}
             </Text>
             <Text style={styles.changeSub} numberOfLines={1}>
               {[place.school.shortName || place.school.name, place.branch?.name].filter(Boolean).join(' · ')}
@@ -410,7 +411,7 @@ function Portal({ place }: { place: Place }) {
       {failed || (offline && !loaded) ? (
         <View style={[StyleSheet.absoluteFill, styles.center, { paddingTop: insets.top }]}>
           <Ionicons name="cloud-offline-outline" size={56} color={colors.muted} />
-          <Text style={styles.title}>{offline ? 'You are offline' : 'Could not reach Edureone Campus'}</Text>
+          <Text style={styles.title}>{offline ? 'You are offline' : `Could not reach ${BRAND.product}`}</Text>
           <Text style={styles.body}>Check your internet connection and try again. The app reconnects automatically.</Text>
           <View style={{ alignSelf: 'stretch', marginTop: 12 }}>
             <Button
