@@ -1,6 +1,16 @@
 import Constants from 'expo-constants';
 
-type Extra = { apiUrl?: string; webUrl?: string; school?: string; schoolsUrl?: string };
+/** Set only in a school's own (white-label) app; see app.config.ts. */
+export type WhiteLabel = {
+  code: string;
+  appName: string;
+  colors?: { primary?: string; accent?: string };
+  supportEmail?: string;
+  privacyPolicyUrl?: string;
+  /** The one school this app opens, in the Control Centre feed format. */
+  school: Record<string, unknown>;
+};
+type Extra = { apiUrl?: string; webUrl?: string; school?: string; schoolsUrl?: string; brand?: WhiteLabel };
 const extra = (Constants.expoConfig?.extra ?? {}) as Extra;
 
 const trim = (url: string) => url.trim().replace(/\/+$/, '');
@@ -24,12 +34,16 @@ export const WEB_URL = toOrigin(trim(process.env.EXPO_PUBLIC_WEB_URL || extra.we
 /** Online list of schools for the "Find your school" screen (schools/*.json). */
 export const SCHOOLS_URL = trim(process.env.EXPO_PUBLIC_SCHOOLS_URL || extra.schoolsUrl || '');
 
+/** A school's own app (no school picker), or null in the shared Edureone Teacher app. */
+export const WHITE_LABEL: WhiteLabel | null = extra.brand?.school ? extra.brand : null;
+
 export const BRAND = {
-  product: 'Edureone Teacher',
+  product: WHITE_LABEL?.appName || 'Edureone Teacher',
   school: extra.school || "Mother's Public School",
   poweredBy: 'Powered by Edureone Campus',
   company: 'Seereon Consulting & IT Services Pvt. Ltd.',
-  supportEmail: 'support@edureonecampus.com',
+  supportEmail: WHITE_LABEL?.supportEmail || 'sales@seereon.co.in',
+  privacyPolicyUrl: WHITE_LABEL?.privacyPolicyUrl || 'https://edureonecampus.com/privacy-policy',
 };
 
 export const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';

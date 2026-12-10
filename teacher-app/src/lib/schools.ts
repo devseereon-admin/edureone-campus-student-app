@@ -1,5 +1,5 @@
 import { File, Paths } from 'expo-file-system';
-import { API_URL, SCHOOLS_URL, WEB_URL } from './config';
+import { API_URL, SCHOOLS_URL, WEB_URL, WHITE_LABEL } from './config';
 
 /**
  * The schools this app can open.
@@ -110,6 +110,15 @@ export function parseFeed(json: unknown): School[] {
   return out;
 }
 
+/* ------------------------------------------------------------ white label */
+
+/**
+ * In a school's own app (white label) this is the one school it opens; the
+ * school picker is skipped (only its branches are offered, when it has more
+ * than one). Null in the shared Edureone Campus app.
+ */
+export const FIXED_SCHOOL: School | null = WHITE_LABEL ? parseSchool(WHITE_LABEL.school) : null;
+
 /* --------------------------------------------------------------- built-in */
 
 const IS_LIVE = /edureonecampus\.com$/i.test((() => {
@@ -125,6 +134,7 @@ const IS_LIVE = /edureonecampus\.com$/i.test((() => {
  * EXPO_PUBLIC_WEB_URL / EXPO_PUBLIC_API_URL school always comes first.
  */
 export const BUILT_IN: School[] = (() => {
+  if (FIXED_SCHOOL) return [FIXED_SCHOOL];
   const mps = (web: string, api: string): School => ({
     code: 'MPS',
     name: "Mother's Public School",
@@ -182,6 +192,7 @@ async function writeCache(json: unknown) {
 
 /** Latest feed from the network, else the last feed seen, else the built-in list. */
 export async function loadSchools(): Promise<{ schools: School[]; source: 'network' | 'cache' | 'built-in' }> {
+  if (FIXED_SCHOOL) return loadFixedSchool(FIXED_SCHOOL);
   if (SCHOOLS_URL) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -233,4 +244,37 @@ export function searchSchools(schools: School[], query: string): SearchHit[] {
 export function placeFor(school: School, branch?: Branch): Place {
   const { branches, ...rest } = school;
   return { school: rest, branch: branch ?? (branches.length === 1 ? branches[0] : undefined) };
+}
+
+/**
+ * White label: the school is fixed by the build. Its branches come from the
+ * brand file, or else from the Control Centre feed entry with the same code
+ * (so new branches appear without a store update). Address and name always
+ * stay as built.
+ */
+async function loadFixedSchool(fixed: School): Promise<{ schools: School[]; source: 'network' | 'cache' | 'built-in' }> {
+  if (fixed.branches.length || !SCHOOLS_URL) return { schools: [fixed], source: 'built-in' };
+  const withBranches = (list: School[]) => {
+    const entry = list.find((s) => s.code === fixed.code);
+    return entry?.branches.length ? [{ ...fixed, branches: entry.branches }] : null;
+  };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const res = await fetch(SCHOOLS_URL, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const json = await res.json();
+      const list = parseFeed(json);
+      if (list.length) writeCache(json).catch(() => null);
+      const hit = withBranches(list);
+      if (hit) return { schools: hit, source: 'network' };
+      return { schools: [fixed], source: 'network' };
+    }
+  } catch {
+    /* offline: fall back to the last feed seen */
+  } finally {
+    clearTimeout(timer);
+  }
+  const cached = withBranches(readCache());
+  return cached ? { schools: cached, source: 'cache' } : { schools: [fixed], source: 'built-in' };
 }

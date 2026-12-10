@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { type Branch, type Place, type School, type SearchHit, loadSchools, placeFor, searchSchools } from '@/lib/schools';
+import { type Branch, FIXED_SCHOOL, type Place, type School, type SearchHit, loadSchools, placeFor, searchSchools } from '@/lib/schools';
 import { Button, colors } from './ui';
 
 /**
@@ -35,10 +35,19 @@ export function SchoolPicker({
         .then((r) => {
           setSchools(r.schools.length ? r.schools : null);
           setFailed(!r.schools.length);
+          // A school's own app: no school list. Straight in, or its branches.
+          if (FIXED_SCHOOL) {
+            const own = r.schools[0];
+            if (own && own.branches.length > 1) setSchool(own);
+            else if (own) onPicked(placeFor(own, own.branches[0]));
+            return;
+          }
           const start = initialSchool ? r.schools.find((x) => x.code === initialSchool) : undefined;
           if (start && start.branches.length > 1) setSchool(start);
         })
         .catch(() => setFailed(true)),
+    // onPicked is a fresh function each render; reading the list once is enough.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [initialSchool],
   );
   useEffect(() => {
@@ -68,7 +77,7 @@ export function SchoolPicker({
   const header = (
     <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
       <View style={styles.topRow}>
-        {school ? (
+        {school && !FIXED_SCHOOL ? (
           <Pressable onPress={() => setSchool(null)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back to schools">
             <Ionicons name="chevron-back" size={26} color={colors.primary} />
           </Pressable>
@@ -109,6 +118,16 @@ export function SchoolPicker({
       )}
     </View>
   );
+
+  if (FIXED_SCHOOL && !school) {
+    // A school's own app is opening its school (no list to show).
+    return (
+      <View style={[styles.fill, styles.center, { justifyContent: 'center', alignItems: 'center' }]}>
+        <Image source={require('@/assets/brand/edureone-logo.png')} style={{ width: 180, height: 110 }} contentFit="contain" />
+        <ActivityIndicator style={{ marginTop: 16 }} color={colors.primary} />
+      </View>
+    );
+  }
 
   if (!schools) {
     return (

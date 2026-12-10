@@ -17,15 +17,50 @@ import type { ExpoConfig } from 'expo/config';
  */
 const VERSION = process.env.APP_VERSION || '1.0.0';
 const BUILD = Number(process.env.APP_BUILD_NUMBER || '1');
-const BUNDLE_ID = process.env.APP_BUNDLE_ID || 'com.seereon.edureon';
+
+/**
+ * White label: APP_BRAND=tsg (set by white-label/apply-brand.py in the
+ * "Build school app" workflow) turns this into that school's own app: its
+ * name, ids, colours and ONE fixed school (no school picker). Without
+ * APP_BRAND this is the shared Edureone Campus app, unchanged.
+ */
+type BrandApp = { appName: string; bundleId: string; scheme: string; loginPath?: string };
+type Brand = {
+  code: string;
+  schoolName: string;
+  shortName?: string;
+  city?: string;
+  student: BrandApp;
+  colors?: { primary?: string; accent?: string; splashBackground?: string; iconBackground?: string };
+  staging?: { web?: string; api?: string };
+  live?: { web?: string; api?: string };
+  logoUrl?: string;
+  branches?: unknown[];
+  supportEmail?: string;
+  privacyPolicyUrl?: string;
+};
+const BRAND_ID = (process.env.APP_BRAND || '').trim().toLowerCase();
+const brand: Brand | null = BRAND_ID
+  ? // eslint-disable-next-line @typescript-eslint/no-require-imports
+    (require(`./white-label/brands/${BRAND_ID}/brand.json`) as Brand)
+  : null;
+const TARGET = process.env.APP_TARGET === 'live' ? 'live' : 'staging';
+
+const APP_NAME = brand?.student.appName || 'Edureone Campus';
+const BUNDLE_ID = brand?.student.bundleId || process.env.APP_BUNDLE_ID || 'com.seereon.edureon';
+const SCHEME = brand?.student.scheme || 'edureon';
+const PRIMARY = brand?.colors?.primary || '#1C2540';
+const SPLASH_BG = brand?.colors?.splashBackground || '#ffffff';
+const ICON_BG = brand?.colors?.iconBackground || '#FFFFFF';
+const FACE_ID = `Use Face ID to unlock ${APP_NAME} quickly and keep your student data private.`;
 
 const config: ExpoConfig = {
-  name: 'Edureone Campus',
-  slug: 'edureone-campus-student',
+  name: APP_NAME,
+  slug: brand ? `school-app-${BRAND_ID}` : 'edureone-campus-student',
   version: VERSION,
   orientation: 'portrait',
   icon: './assets/brand/icon.png',
-  scheme: 'edureon',
+  scheme: SCHEME,
   userInterfaceStyle: 'light',
   backgroundColor: '#ffffff',
   ios: {
@@ -36,10 +71,10 @@ const config: ExpoConfig = {
     deploymentTarget: '16.4',
     config: { usesNonExemptEncryption: false },
     infoPlist: {
-      NSFaceIDUsageDescription: 'Use Face ID to unlock Edureone Campus quickly and keep your student data private.',
-      NSCameraUsageDescription: 'Edureone Campus uses the camera when you attach a photo to an assignment.',
-      NSMicrophoneUsageDescription: 'Edureone Campus uses the microphone only if you record a video to attach to an assignment.',
-      NSPhotoLibraryUsageDescription: 'Edureone Campus needs your photo library so you can attach images to assignments.',
+      NSFaceIDUsageDescription: FACE_ID,
+      NSCameraUsageDescription: `${APP_NAME} uses the camera when you attach a photo to an assignment.`,
+      NSMicrophoneUsageDescription: `${APP_NAME} uses the microphone only if you record a video to attach to an assignment.`,
+      NSPhotoLibraryUsageDescription: `${APP_NAME} needs your photo library so you can attach images to assignments.`,
       UIBackgroundModes: ['remote-notification'],
     },
     entitlements: { 'aps-environment': 'production' },
@@ -48,7 +83,7 @@ const config: ExpoConfig = {
     package: BUNDLE_ID,
     versionCode: BUILD,
     adaptiveIcon: {
-      backgroundColor: '#FFFFFF',
+      backgroundColor: ICON_BG,
       foregroundImage: './assets/brand/adaptive-foreground.png',
       monochromeImage: './assets/brand/monochrome.png',
     },
@@ -68,7 +103,7 @@ const config: ExpoConfig = {
       {
         action: 'VIEW',
         category: ['BROWSABLE', 'DEFAULT'],
-        data: [{ scheme: 'edureon' }],
+        data: [{ scheme: SCHEME }],
       },
     ],
   },
@@ -81,7 +116,7 @@ const config: ExpoConfig = {
       {
         // Edureone Campus logo, centred, never stretched. 156dp keeps the whole
         // logo inside Android 12+'s circular splash-icon mask.
-        backgroundColor: '#ffffff',
+        backgroundColor: SPLASH_BG,
         image: './assets/brand/splash-logo.png',
         imageWidth: 156,
         resizeMode: 'contain',
@@ -90,11 +125,11 @@ const config: ExpoConfig = {
     'expo-secure-store',
     [
       'expo-local-authentication',
-      { faceIDPermission: 'Use Face ID to unlock Edureone Campus quickly and keep your student data private.' },
+      { faceIDPermission: FACE_ID },
     ],
     [
       'expo-notifications',
-      { color: '#1C2540', defaultChannel: 'edureon_default' },
+      { color: PRIMARY, defaultChannel: 'edureon_default' },
     ],
     'expo-sharing',
     [
@@ -114,7 +149,30 @@ const config: ExpoConfig = {
     apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
     webUrl: process.env.EXPO_PUBLIC_WEB_URL || '',
     schoolsUrl: process.env.EXPO_PUBLIC_SCHOOLS_URL || '',
-    school: "Mother's Public School",
+    school: brand?.schoolName || "Mother's Public School",
+    // Present only in a school's own (white-label) app.
+    ...(brand
+      ? {
+          brand: {
+            code: brand.code,
+            appName: APP_NAME,
+            colors: { primary: PRIMARY, accent: brand.colors?.accent || '#2073B8' },
+            supportEmail: brand.supportEmail || 'sales@seereon.co.in',
+            privacyPolicyUrl: brand.privacyPolicyUrl || undefined,
+            school: {
+              code: brand.code,
+              name: brand.schoolName,
+              short_name: brand.shortName,
+              city: brand.city,
+              logo_url: brand.logoUrl || undefined,
+              web_url: brand[TARGET]?.web,
+              api_url: brand[TARGET]?.api,
+              login_path: brand.student.loginPath || '/login/student',
+              branches: brand.branches || [],
+            },
+          },
+        }
+      : {}),
   },
 };
 

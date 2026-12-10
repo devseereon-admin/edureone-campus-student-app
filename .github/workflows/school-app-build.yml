@@ -1,0 +1,448 @@
+# =============================================================================
+# School's own app (white label): the student app with ONE school's name, logo,
+# colours, store ids and portal address, and no school picker.
+#
+#   Actions → "Build school app" → Run workflow
+#        Brand          folder name under white-label/brands/ (e.g. tsg)
+#        App            student (parents/students) or staff (teachers/admins)
+#        Target         staging or live (addresses come from that brand.json)
+#        Store version, Build number, Sign for the stores, Also build iOS
+#
+# Each school's app is its own store listing, so its build numbers start at 1
+# and only have to go up within that school's app.
+#
+# Signing: the same Android upload key and Apple API key as Edureone Campus
+# (ANDROID_* / ASC_* secrets, APPLE_TEAM_ID variable). A school that publishes
+# from its OWN Apple account sets "apple": {"account": "school", "teamId": ...}
+# in brand.json and gets secrets WL_<CODE>_ASC_KEY_ID / _ASC_ISSUER_ID / _ASC_KEY_P8.
+#
+# Push (optional, per school app): secrets WL_<CODE>_GOOGLE_SERVICES_JSON and
+# WL_<CODE>_GOOGLE_SERVICE_INFO_PLIST (student app), WL_<CODE>_STAFF_... (staff app).
+# Without them the app works, push stays off.
+#
+# Pull requests that touch white-label/ build the "demo" brand as a check.
+# The shared Edureone Campus app (build.yml) is not affected by this workflow.
+# =============================================================================
+name: Build school app
+
+on:
+  pull_request:
+    paths: ["white-label/**", ".github/workflows/school-app-build.yml"]
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "School brand folder in white-label/brands (e.g. tsg)"
+        required: true
+        default: "demo"
+      app:
+        description: "Which app: student (parents) or staff (teachers, admins)"
+        type: choice
+        options: [student, staff]
+        default: student
+      target:
+        description: "Which addresses from brand.json the app opens"
+        type: choice
+        options: [staging, live]
+        default: staging
+      version_name:
+        description: "Store version (e.g. 1.0.0)"
+        required: true
+        default: "1.0.0"
+      build_number:
+        description: "Build number (higher than any build already uploaded for THIS school's app)"
+        required: true
+        default: "1"
+      store_build:
+        description: "Sign for the stores (uploads iOS to TestFlight)"
+        type: boolean
+        default: true
+      ios:
+        description: "Also build iOS"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ inputs.brand || 'demo' }}-${{ inputs.app || 'student' }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+env:
+  NODE_VERSION: "22"
+  BRAND: ${{ inputs.brand || 'demo' }}
+  TARGET: ${{ inputs.target || 'staging' }}
+  APP_KIND_IN: ${{ inputs.app || 'student' }}
+  APP_DIR_IN: ${{ inputs.app == 'staff' && 'teacher-app' || '.' }}
+  # Used only to find extra branches for a school (by its code) in the
+  # Control Centre feed; the school itself is fixed in the build.
+  EXPO_PUBLIC_SCHOOLS_URL: ${{ inputs.target == 'live' && 'https://control.edureonecampus.com/app/schools.json' || 'https://control.edureonecampus.com/app/schools-staging.json' }}
+  APP_VERSION: ${{ github.event.inputs.version_name || '1.0.0' }}
+  APP_BUILD_NUMBER: ${{ github.event.inputs.build_number || github.run_number }}
+  STORE_BUILD: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.store_build == 'true' }}
+  EXPO_NO_TELEMETRY: "1"
+
+jobs:
+  brand:
+    name: Check brand
+    runs-on: ubuntu-latest
+    outputs:
+      package: ${{ steps.apply.outputs.package }}
+      key: ${{ steps.apply.outputs.key }}
+      school: ${{ steps.apply.outputs.school }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet "pillow==11.3.0"
+      - name: Check brand.json and pictures
+        id: apply
+        run: |
+          python3 white-label/apply-brand.py "$BRAND" "$TARGET" --app "$APP_KIND_IN" --env-file "$RUNNER_TEMP/brand.env"
+          val() { grep "^$1=" "$RUNNER_TEMP/brand.env" | head -1 | cut -d= -f2-; }
+          APP_BUNDLE_ID=$(val APP_BUNDLE_ID); BRAND_KEY=$(val BRAND_KEY); BRAND_APP_NAME=$(val BRAND_APP_NAME)
+          EXPO_PUBLIC_WEB_URL=$(val EXPO_PUBLIC_WEB_URL); EXPO_PUBLIC_API_URL=$(val EXPO_PUBLIC_API_URL)
+          echo "package=$APP_BUNDLE_ID" >> "$GITHUB_OUTPUT"
+          echo "key=$BRAND_KEY" >> "$GITHUB_OUTPUT"
+          echo "school=$(val SCHOOL_KEY)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $BRAND_APP_NAME ($TARGET)"
+            echo "- App id: \`$APP_BUNDLE_ID\`"
+            echo "- Portal: $EXPO_PUBLIC_WEB_URL"
+            echo "- API: $EXPO_PUBLIC_API_URL"
+            echo "- Version $APP_VERSION ($APP_BUILD_NUMBER)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Preview of the generated icons
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-${{ env.BRAND }}-${{ env.APP_KIND_IN }}-icons
+          path: ${{ env.APP_DIR_IN }}/assets/brand/*.png
+
+  checks:
+    name: Typecheck + lint
+    needs: brand
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: "${{ env.APP_DIR_IN }}/package-lock.json" }
+      - working-directory: ${{ env.APP_DIR_IN }}
+        run: npm ci
+      - working-directory: ${{ env.APP_DIR_IN }}
+        run: npx tsc --noEmit
+      - working-directory: ${{ env.APP_DIR_IN }}
+        run: npx eslint src app.config.ts plugins
+
+  android:
+    name: Android
+    needs: [brand, checks]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: "${{ env.APP_DIR_IN }}/package-lock.json" }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "17" }
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-37.0 build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - working-directory: ${{ env.APP_DIR_IN }}
+        run: npm ci
+      - run: pip install --quiet "pillow==11.3.0"
+      - name: Apply the school brand
+        run: python3 white-label/apply-brand.py "$BRAND" "$TARGET" --app "$APP_KIND_IN" --env-file "$GITHUB_ENV"
+
+      - name: Firebase config (optional, enables push)
+        working-directory: ${{ env.APP_DIR_IN }}
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets[format('{0}_GOOGLE_SERVICES_JSON', needs.brand.outputs.key)] }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+            grep -q "\"$APP_BUNDLE_ID\"" google-services.json || { echo "::error::${BRAND_KEY}_GOOGLE_SERVICES_JSON has no Android app $APP_BUNDLE_ID. Add the Android app in Firebase and download google-services.json again."; exit 1; }
+            echo "GOOGLE_SERVICES_FILE=./google-services.json" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ${BRAND_KEY}_GOOGLE_SERVICES_JSON not set: building without push notifications."
+          fi
+
+      - name: Upload key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            if [ "$(head -c 8 "$RUNNER_TEMP/upload.jks")" = "Salted__" ]; then
+              openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:ANDROID_KEYSTORE_PASSWORD \
+                -in "$RUNNER_TEMP/upload.jks" -out "$RUNNER_TEMP/upload.dec.jks"
+              mv "$RUNNER_TEMP/upload.dec.jks" "$RUNNER_TEMP/upload.jks"
+            fi
+            {
+              echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/upload.jks"
+              echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+          elif [ "$STORE_BUILD" = "true" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is missing; a store build must be signed with your upload key."
+            exit 1
+          else
+            echo "::notice::No upload key: this check APK is debug-signed (do not upload it)."
+          fi
+          [ "$STORE_BUILD" = "true" ] && echo "REQUIRE_RELEASE_SIGNING=1" >> "$GITHUB_ENV" || true
+
+      - name: Generate native project
+        working-directory: ${{ env.APP_DIR_IN }}
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Gradle release build
+        working-directory: ${{ env.APP_DIR_IN }}/android
+        env:
+          NODE_ENV: production
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Collect outputs
+        working-directory: ${{ env.APP_DIR_IN }}
+        run: |
+          V="$APP_VERSION-$APP_BUILD_NUMBER"
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk "out/$APP_BRAND-$APP_KIND-$TARGET-$V.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "out/$APP_BRAND-$APP_KIND-$TARGET-$V.aab"
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: school-${{ env.BRAND }}-${{ env.APP_KIND_IN }}-android-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          path: ${{ env.APP_DIR_IN }}/out/*
+          if-no-files-found: error
+
+  android-launch-test:
+    # Opens the APK on an Android emulator and fails if it crashes on start.
+    needs: [brand, android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PKG: ${{ needs.brand.outputs.package }}
+    steps:
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/download-artifact@v4
+        with:
+          path: apk
+          pattern: school-*-android-*
+      - name: Find APK
+        run: echo "APK=$(find apk -name '*.apk' | head -1)" >> "$GITHUB_ENV"
+      - name: Open the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb install -r "$APK"
+            adb logcat -c
+            adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+            sleep 40
+            adb logcat -d -b crash > crash.txt || true
+            cat crash.txt
+            adb shell pidof "$PKG" || (echo "::error::The app is not running 40 s after launch" && exit 1)
+            ! grep -q "$PKG" crash.txt || (echo "::error::The app crashed on launch (see the log above)" && exit 1)
+
+  ios:
+    name: iOS
+    needs: [brand, checks]
+    if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.ios == 'true' }}
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: "${{ env.APP_DIR_IN }}/package-lock.json" }
+      - name: Select Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - working-directory: ${{ env.APP_DIR_IN }}
+        run: npm ci
+      - run: python3 -m pip install --quiet --break-system-packages "pillow==11.3.0" || python3 -m pip install --quiet "pillow==11.3.0"
+      - name: Apply the school brand
+        env:
+          SEEREON_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          python3 white-label/apply-brand.py "$BRAND" "$TARGET" --app "$APP_KIND_IN" --env-file "$RUNNER_TEMP/brand.env"
+          cat "$RUNNER_TEMP/brand.env" >> "$GITHUB_ENV"
+          # Schools on Seereon's Apple account use Seereon's team.
+          grep -q '^APPLE_TEAM_ID=' "$RUNNER_TEMP/brand.env" || echo "APPLE_TEAM_ID=$SEEREON_TEAM_ID" >> "$GITHUB_ENV"
+
+      - name: Firebase config (iOS push, optional)
+        working-directory: ${{ env.APP_DIR_IN }}
+        env:
+          GOOGLE_SERVICE_INFO_PLIST: ${{ secrets[format('{0}_GOOGLE_SERVICE_INFO_PLIST', needs.brand.outputs.key)] }}
+        run: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST" ]; then
+            printf '%s' "$GOOGLE_SERVICE_INFO_PLIST" > GoogleService-Info.plist
+            plutil -lint GoogleService-Info.plist
+            B=$(/usr/libexec/PlistBuddy -c "Print :BUNDLE_ID" GoogleService-Info.plist)
+            [ "$B" = "$APP_BUNDLE_ID" ] || { echo "::error::${BRAND_KEY}_GOOGLE_SERVICE_INFO_PLIST is for $B, not $APP_BUNDLE_ID."; exit 1; }
+            echo "GOOGLE_SERVICES_PLIST_FILE=./GoogleService-Info.plist" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ${BRAND_KEY}_GOOGLE_SERVICE_INFO_PLIST not set: building iOS without push notifications."
+          fi
+
+      - name: Generate native project + CocoaPods
+        working-directory: ${{ env.APP_DIR_IN }}
+        run: |
+          npx expo prebuild --platform ios --no-install --clean
+          cd ios && pod install
+          WS=$(ls -d *.xcworkspace | head -1)
+          echo "IOS_WS=$WS" >> "$GITHUB_ENV"
+          echo "IOS_SCHEME=${WS%.xcworkspace}" >> "$GITHUB_ENV"
+          echo "Xcode workspace: $WS"
+
+      - name: Release build (simulator)
+        working-directory: ${{ env.APP_DIR_IN }}/ios
+        run: |
+          set -o pipefail
+          xcbfail() { grep -nE "(error|fatal error):|\*\* (BUILD|ARCHIVE) FAILED" "$RUNNER_TEMP/xcodebuild.log" | cut -c1-600 | head -80; tail -n 80 "$RUNNER_TEMP/xcodebuild.log" | cut -c1-400; }
+          xcodebuild -workspace "$IOS_WS" -scheme "$IOS_SCHEME" \
+            -configuration Release -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/dd-sim" \
+            CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { xcbfail; exit 1; }
+          tail -n 20 "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Upload xcodebuild log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: school-${{ env.BRAND }}-${{ env.APP_KIND_IN }}-ios-xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+          if-no-files-found: ignore
+
+      # ---- Signed App Store build ---------------------------------------------
+      - name: Signing setup
+        if: ${{ env.STORE_BUILD == 'true' }}
+        env:
+          SEEREON_ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          SEEREON_ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SEEREON_ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          SCHOOL_ASC_KEY_ID: ${{ secrets[format('{0}_ASC_KEY_ID', needs.brand.outputs.school)] }}
+          SCHOOL_ASC_ISSUER_ID: ${{ secrets[format('{0}_ASC_ISSUER_ID', needs.brand.outputs.school)] }}
+          SCHOOL_ASC_KEY_P8: ${{ secrets[format('{0}_ASC_KEY_P8', needs.brand.outputs.school)] }}
+        run: |
+          if [ "$BRAND_APPLE_OWN" = "1" ]; then
+            ASC_KEY_ID="$SCHOOL_ASC_KEY_ID"; ASC_ISSUER_ID="$SCHOOL_ASC_ISSUER_ID"; ASC_KEY_P8="$SCHOOL_ASC_KEY_P8"
+            WHO="the school's own Apple account (secrets ${SCHOOL_KEY}_ASC_*)"
+          else
+            ASC_KEY_ID="$SEEREON_ASC_KEY_ID"; ASC_ISSUER_ID="$SEEREON_ASC_ISSUER_ID"; ASC_KEY_P8="$SEEREON_ASC_KEY_P8"
+            WHO="Seereon's Apple account"
+          fi
+          if [ -z "$APPLE_TEAM_ID" ] || [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::error::Apple signing details for $WHO are missing (team id or App Store Connect API key)."
+            exit 1
+          fi
+          mkdir -p ~/.appstoreconnect/private_keys
+          KEY_PATH=~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          {
+            echo "ASC_KEY_PATH=$KEY_PATH"
+            echo "ASC_KEY_ID=$ASC_KEY_ID"
+            echo "ASC_ISSUER_ID=$ASC_ISSUER_ID"
+          } >> "$GITHUB_ENV"
+          echo "Signing with $WHO, team $APPLE_TEAM_ID."
+
+      - name: Register the iPhone app ID (with push)
+        if: ${{ env.STORE_BUILD == 'true' }}
+        run: |
+          python3 -m pip install --quiet --break-system-packages "pyjwt[crypto]==2.10.1" "requests==2.32.3" || python3 -m pip install --quiet "pyjwt[crypto]==2.10.1" "requests==2.32.3"
+          python3 - <<'PY'
+          import os, sys, time, jwt, requests
+          key = open(os.path.expanduser(os.environ["ASC_KEY_PATH"])).read().strip() + "\n"
+          now = int(time.time())
+          token = jwt.encode({"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+                             key, algorithm="ES256", headers={"kid": os.environ["ASC_KEY_ID"], "typ": "JWT"})
+          api = "https://api.appstoreconnect.apple.com/v1"
+          h = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+          bundle, name = os.environ["APP_BUNDLE_ID"], os.environ["BRAND_APP_NAME"]
+          r = requests.get(f"{api}/bundleIds", headers=h, params={"filter[identifier]": bundle, "limit": 5})
+          if r.status_code != 200:
+              print(f"::error::Reading app IDs failed ({r.status_code}): {r.text[:500]}"); sys.exit(1)
+          found = [d for d in r.json().get("data", []) if d["attributes"]["identifier"] == bundle]
+          if found:
+              bid = found[0]["id"]; print(f"App ID {bundle} already exists.")
+          else:
+              r = requests.post(f"{api}/bundleIds", headers=h, json={"data": {"type": "bundleIds", "attributes": {
+                  "identifier": bundle, "name": name, "platform": "IOS"}}})
+              if r.status_code != 201:
+                  print(f"::error::Creating app ID {bundle} failed ({r.status_code}): {r.text[:500]}"); sys.exit(1)
+              bid = r.json()["data"]["id"]; print(f"Created app ID {bundle}.")
+          r = requests.get(f"{api}/bundleIds/{bid}/bundleIdCapabilities", headers=h)
+          caps = [c["attributes"]["capabilityType"] for c in r.json().get("data", [])] if r.status_code == 200 else []
+          if "PUSH_NOTIFICATIONS" not in caps:
+              r = requests.post(f"{api}/bundleIdCapabilities", headers=h, json={"data": {"type": "bundleIdCapabilities",
+                  "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+                  "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bid}}}}})
+              print("Turned on Push Notifications." if r.status_code == 201 else f"::warning::Could not turn on push ({r.status_code}).")
+          r = requests.get(f"{api}/apps", headers=h, params={"filter[bundleId]": bundle, "limit": 1})
+          if r.status_code == 200 and not r.json().get("data"):
+              print(f"::warning::App Store Connect has no app for {bundle} yet. Create it (Apps > + > New App, pick {bundle}), "
+                    "otherwise the TestFlight upload at the end fails. The signed IPA is still attached to the run.")
+          PY
+
+      - name: Archive + export IPA
+        if: ${{ env.STORE_BUILD == 'true' }}
+        working-directory: ${{ env.APP_DIR_IN }}/ios
+        run: |
+          set -o pipefail
+          xcbfail() { grep -nE "(error|fatal error):|\*\* (BUILD|ARCHIVE|EXPORT) FAILED" "$RUNNER_TEMP/xcodebuild.log" | cut -c1-600 | head -80; tail -n 80 "$RUNNER_TEMP/xcodebuild.log" | cut -c1-400; }
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Same signing path as Edureone Campus: unsigned archive, ad-hoc
+          # re-sign with production push, cloud-signed export via the API key.
+          xcodebuild -workspace "$IOS_WS" -scheme "$IOS_SCHEME" -configuration Release \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            archive > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { xcbfail; exit 1; }
+          APP=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app)
+          ENT_SRC=$(ls "$IOS_SCHEME"/*.entitlements 2>/dev/null | head -1 || true)
+          if [ -n "$ENT_SRC" ]; then cp "$ENT_SRC" "$RUNNER_TEMP/app.entitlements"; else plutil -create xml1 "$RUNNER_TEMP/app.entitlements"; fi
+          /usr/libexec/PlistBuddy -c "Delete :aps-environment" "$RUNNER_TEMP/app.entitlements" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :aps-environment string production" "$RUNNER_TEMP/app.entitlements"
+          find "$APP" -depth \( -name "*.framework" -o -name "*.dylib" -o -name "*.appex" \) -print0 | while IFS= read -r -d '' f; do codesign --force --sign - "$f"; done
+          codesign --force --sign - --entitlements "$RUNNER_TEMP/app.entitlements" "$APP"
+          write_opts() {
+            cat > "$RUNNER_TEMP/ExportOptions-$1.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$1</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          }
+          write_opts export
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" "${AUTH[@]}" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 || { xcbfail; exit 1; }
+          mkdir -p ../out-ipa && cp "$RUNNER_TEMP/export/"*.ipa "../out-ipa/$APP_BRAND-$APP_KIND-$TARGET-$APP_VERSION-$APP_BUILD_NUMBER.ipa"
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir -p "$RUNNER_TEMP/ipa" && unzip -q ../out-ipa/*.ipa -d "$RUNNER_TEMP/ipa"
+          ENT=$(codesign -d --entitlements :- "$RUNNER_TEMP"/ipa/Payload/*.app 2>/dev/null)
+          echo "$ENT" | grep -A1 "aps-environment" | grep -q production || { echo "::error::The signed app has no production push entitlement."; exit 1; }
+          write_opts upload
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" "${AUTH[@]}" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            && echo "::notice::Uploaded to App Store Connect (TestFlight)." \
+            || { xcbfail; echo "::warning::Upload to App Store Connect failed (has the app been created there?). The signed IPA is attached to this run."; }
+      - uses: actions/upload-artifact@v4
+        if: ${{ env.STORE_BUILD == 'true' }}
+        with:
+          name: school-${{ env.BRAND }}-${{ env.APP_KIND_IN }}-ios-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          path: ${{ env.APP_DIR_IN }}/out-ipa/*.ipa
+          if-no-files-found: error

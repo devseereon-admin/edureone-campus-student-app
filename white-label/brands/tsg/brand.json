@@ -1,0 +1,44 @@
+{
+  "code": "TSG",
+  "status": "ready",
+  "schoolName": "TSG Gurukul",
+  "shortName": "TSG",
+  "city": "",
+  "student": {
+    "appName": "TSG Gurukul Parents",
+    "storeName": "TSG Gurukul Parents",
+    "bundleId": "com.seereon.tsg",
+    "scheme": "tsggurukul",
+    "loginPath": "/login/student"
+  },
+  "staff": {
+    "appName": "TSG Gurukul",
+    "storeName": "TSG Gurukul",
+    "bundleId": "com.seereon.tsg.staff",
+    "scheme": "tsggurukulstaff",
+    "loginPath": "/login"
+  },
+  "colors": {
+    "primary": "#3E66C4",
+    "accent": "#E0176A",
+    "splashBackground": "#FFFFFF",
+    "iconBackground": "#FFFFFF"
+  },
+  "staging": {
+    "web": "https://tsg.edureonecampus.com",
+    "api": "https://tsg-api.edureonecampus.com/api/v1"
+  },
+  "live": {
+    "web": "https://tsg.edureonecampus.com",
+    "api": "https://tsg-api.edureonecampus.com/api/v1"
+  },
+  "logoUrl": "",
+  "branches": [],
+  "apple": {
+    "account": "seereon",
+    "teamId": ""
+  },
+  "supportEmail": "sales@seereon.co.in",
+  "privacyPolicyUrl": "https://edureonecampus.com/privacy-policy",
+  "_note": "TSG has no separate staging site (9 Dec 2026): staging and live both point at the live TSG portal."
+}
