@@ -882,19 +882,20 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     lib: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
     bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
     door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M13 4.6V20H5V6.6a2 2 0 0 1 1.5-1.9l4-1A2 2 0 0 1 13 4.6zM10 12v.01"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 5.5l1 1 2-2M4 11.5l1 1 2-2M4 17.5l1 1 2-2"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/><circle cx="17" cy="17" r="0.5"/>',
     wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
   };
   // Names as in the portal's own menu.
   var GROUPS = [
-    { key: "academic", title: "Academic", sub: "Profile, assignments, timetable, study materials, results", icon: "book", tone: "a", items: [
+    { key: "academic", title: "Academic", sub: "Profile, assignments, timetable, syllabus, study materials, results", icon: "book", tone: "a", items: [
       ["My Profile", "/profile", "user"], ["Assignments", "/student/assignments", "clip"],
-      ["My Timetable", "/student/timetable", "clock"], ["Study Materials", "/student/materials", "file"],
-      ["Exams & Results", "/student/exams", "award"]] },
+      ["My Timetable", "/student/timetable", "clock"], ["Syllabus", "/app/syllabus", "list"],
+      ["Study Materials", "/student/materials", "file"], ["Exams & Results", "/student/exams", "award"]] },
     { key: "non", title: "Non-Academic", sub: "Attendance, holidays, fees, notices", icon: "star", tone: "b", items: [
       ["My Attendance", "/student/attendance", "check"], ["Holiday Calendar & Events", "/student/calendar", "sun"],
-      ["Fees", "/student/fees", "rupee"], ["Notices & Calendar", "/student/notices", "mega"]] }
+      ["Fees", "/student/fees", "rupee"], ["Notices & Communications", "/student/notices", "mega"]] }
   ];
   var svgOf = function (name) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + "</svg>";
@@ -969,7 +970,7 @@ ${HOME_FEES_JS}
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view");
+    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -1018,6 +1019,8 @@ ${HOME_FEES_JS}
     if (q(".edureone-sheet")) { closeSheet(); return true; }
     var viewer = q(".eg-view");
     if (viewer) { viewer.remove(); schedule(); return true; }
+    var syl = q(".sy-view");
+    if (syl) { syl.remove(); schedule(); return true; }
     if (!canBack()) return false;
     stack.pop();
     saveStack();
@@ -1088,6 +1091,8 @@ ${HOME_FEES_JS}
 
   /* Native tab taps: client-side navigation, no reload (React Router listens to popstate). */
   window.__edureoneNavigate = function (path) {
+    // Screens the app draws itself (the portal has no student page for them).
+    if (path === "/app/syllabus") { openSyllabus(); return; }
     if (!path || location.pathname === path) return;
     var idx = (history.state && typeof history.state.idx === "number") ? history.state.idx + 1 : 0;
     history.pushState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx: idx }, "", path);

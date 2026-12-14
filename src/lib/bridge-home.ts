@@ -708,6 +708,71 @@ export const HOME_FEES_JS = String.raw`
     paintSocial(extra.__s);
   };
 
+
+  /* ================= syllabus (drawn by the app) ================= */
+  var SY_STATUS = { COMPLETED: ["Completed", "ok"], IN_PROGRESS: ["In progress", "warn"], STARTED: ["In progress", "warn"], NOT_STARTED: ["Not started", ""] };
+  var openSyllabus = function () {
+    var old = q(".sy-view"); if (old) old.remove();
+    var wrap = el("div", "sy-view");
+    var head = el("div", "sy-head");
+    var back = el("button", "sy-back", "‹"); back.type = "button"; back.setAttribute("aria-label", "Back");
+    head.appendChild(back);
+    var ht = el("div", "sy-htext");
+    ht.appendChild(el("div", "sy-title", "Syllabus"));
+    var sub = el("div", "sy-sub", "");
+    ht.appendChild(sub);
+    head.appendChild(ht);
+    var body = el("div", "sy-body");
+    body.appendChild(el("div", "eh-empty", "Loading syllabus…"));
+    wrap.appendChild(head); wrap.appendChild(body);
+    back.addEventListener("click", function () { wrap.remove(); schedule(); });
+    guardLayer(wrap);
+    document.body.appendChild(wrap);
+    schedule();
+    apiFetch("/student-portal/syllabus").then(function (b) {
+      var d = (b && b.data) || {};
+      var subs = Array.isArray(d.subjects) ? d.subjects : [];
+      sub.textContent = d.session_year ? "Academic year " + d.session_year : "";
+      body.innerHTML = "";
+      if (!subs.length) { body.appendChild(el("div", "eh-empty", "The syllabus for your class has not been published yet.")); return; }
+      subs.forEach(function (s, i) {
+        var card = el("div", "sy-card" + (i === 0 ? " open" : ""));
+        var top = el("button", "sy-top"); top.type = "button";
+        var tt = el("div", "sy-ttext");
+        tt.appendChild(el("div", "sy-subj", s.subject_name || "Subject"));
+        var units = Array.isArray(s.units) ? s.units : [];
+        tt.appendChild(el("div", "sy-meta", units.length + (units.length === 1 ? " unit" : " units") + " · " + (s.completed || 0) + " completed"));
+        var bar = el("div", "sy-bar"); var fill = el("i", ""); fill.style.width = Math.max(0, Math.min(100, num(s.percent))) + "%"; bar.appendChild(fill);
+        tt.appendChild(bar);
+        top.appendChild(tt);
+        top.appendChild(el("span", "sy-pct", Math.round(num(s.percent)) + "%"));
+        top.addEventListener("click", function () { card.classList.toggle("open"); });
+        card.appendChild(top);
+        var list = el("div", "sy-units");
+        units.forEach(function (u) {
+          var row = el("div", "sy-unit");
+          var no = el("div", "sy-no", u.unit_no != null ? String(u.unit_no) : "•");
+          row.appendChild(no);
+          var ut = el("div", "sy-utext");
+          ut.appendChild(el("div", "sy-utitle", u.title || "Unit"));
+          var topics = Array.isArray(u.topics) ? u.topics.map(function (t) { return typeof t === "string" ? t : (t && (t.title || t.name)) || ""; }).filter(Boolean) : (u.topics ? [String(u.topics)] : []);
+          if (topics.length) ut.appendChild(el("div", "sy-topics", topics.join(" · ")));
+          var when = [u.term ? String(u.term) : "", u.planned_start ? fmtDate(u.planned_start) + (u.planned_end ? " – " + fmtDate(u.planned_end) : "") : "", u.weightage_marks ? u.weightage_marks + " marks" : ""].filter(Boolean).join(" · ");
+          if (when) ut.appendChild(el("div", "sy-when", when));
+          row.appendChild(ut);
+          var st = SY_STATUS[String(u.status || "NOT_STARTED").toUpperCase()] || [String(u.status), ""];
+          row.appendChild(el("span", "et-pill " + st[1], st[0]));
+          list.appendChild(row);
+        });
+        card.appendChild(list);
+        body.appendChild(card);
+      });
+    }).catch(function (e) {
+      body.innerHTML = "";
+      body.appendChild(el("div", "eh-empty", e && (e.status === 403 || e.status === 404) ? "The syllabus is not available for your school yet." : "The syllabus could not be loaded. Please try again."));
+    });
+  };
+
   /* ================= fees: Unpaid / Paid ================= */
   var fees = { tab: "unpaid", sel: {}, enteredAt: 0, busy: false, fallback: false };
   var duesStatus = function (d) {
@@ -1132,6 +1197,22 @@ export const HOME_FEES_CSS =
   '.so-open{height:40px;border-radius:12px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:14px;font-weight:600;font-family:inherit}' +
   '.so-links{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0}.so-links:empty{display:none}' +
   '.so-chip{height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--border);background:var(--background);color:var(--primary);font-size:13px;font-weight:600;font-family:inherit}' +
+  // Syllabus screen
+  '.sy-view{position:fixed;inset:0;z-index:2147482500;background:var(--background);color:var(--foreground);display:flex;flex-direction:column}' +
+  '.sy-head{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 10px;border-bottom:1px solid var(--border);background:color-mix(in oklch,var(--background) 85%,transparent)}' +
+  '.sy-back{width:38px;height:38px;border-radius:19px;border:0;background:var(--muted);color:var(--foreground);font-size:26px;line-height:34px;flex:0 0 auto}' +
+  '.sy-title{font-size:19px;font-weight:700}.sy-sub{font-size:12.5px;color:var(--muted-foreground)}' +
+  '.sy-body{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;gap:10px}' +
+  '.sy-card{border:1px solid var(--border);border-radius:16px;background:var(--card);overflow:hidden}' +
+  '.sy-top{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;border:0;background:none;color:var(--foreground);font-family:inherit;text-align:left}' +
+  '.sy-ttext{flex:1 1 auto;min-width:0}.sy-subj{font-size:15.5px;font-weight:700}.sy-meta{font-size:12.5px;color:var(--muted-foreground);margin-top:2px}' +
+  '.sy-bar{height:6px;border-radius:3px;background:var(--muted);margin-top:8px;overflow:hidden}.sy-bar i{display:block;height:100%;background:var(--primary);border-radius:3px}' +
+  '.sy-pct{font-size:15px;font-weight:700;color:var(--primary)}' +
+  '.sy-units{display:none;border-top:1px dashed var(--border);padding:6px 12px 10px}.sy-card.open .sy-units{display:block}' +
+  '.sy-unit{display:flex;align-items:flex-start;gap:10px;padding:9px 2px;border-bottom:1px solid color-mix(in oklch,var(--border) 60%,transparent)}.sy-unit:last-child{border-bottom:0}' +
+  '.sy-no{width:26px;height:26px;border-radius:8px;background:color-mix(in oklch,var(--primary) 12%,transparent);color:var(--primary);font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:0 0 auto}' +
+  '.sy-utext{flex:1 1 auto;min-width:0}.sy-utitle{font-size:14px;font-weight:600;overflow-wrap:anywhere}' +
+  '.sy-topics{font-size:12.5px;color:var(--muted-foreground);margin-top:2px;overflow-wrap:anywhere}.sy-when{font-size:11.5px;color:var(--muted-foreground);margin-top:3px}' +
   // Toast
   '.eh-toast{position:fixed;left:16px;right:16px;bottom:calc(var(--edureone-tabbar,0px) + 16px);z-index:2147483002;background:#111827;color:#fff;font-size:14px;line-height:1.4;padding:12px 14px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);transition:opacity .3s}' +
   '.eh-toast.off{opacity:0}' +
