@@ -12,11 +12,12 @@ import { useShell } from '@/lib/shell';
  * own API (add-on app_links_api.py), per branch or for all branches.
  */
 
-type Links = { facebook: string; instagram: string; youtube: string; website: string };
-const EMPTY: Links = { facebook: '', instagram: '', youtube: '', website: '' };
+type Links = { facebook: string; instagram: string; x: string; youtube: string; website: string };
+const EMPTY: Links = { facebook: '', instagram: '', x: '', youtube: '', website: '' };
 const FIELDS: { key: keyof Links; label: string; hint: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { key: 'facebook', label: 'Facebook', hint: 'https://facebook.com/yourschool', icon: 'logo-facebook' },
   { key: 'instagram', label: 'Instagram', hint: 'https://instagram.com/yourschool', icon: 'logo-instagram' },
+  { key: 'x', label: 'X (Twitter)', hint: 'https://x.com/yourschool', icon: 'logo-twitter' },
   { key: 'youtube', label: 'YouTube', hint: 'https://youtube.com/@yourschool', icon: 'logo-youtube' },
   { key: 'website', label: 'School website', hint: 'https://yourschool.edu.in', icon: 'globe-outline' },
 ];
@@ -67,7 +68,7 @@ export default function SocialLinks() {
       if (res.status === 404) throw new Error("This school's server does not have the social links add-on yet. Please ask Seereon to install it.");
       if (!res.ok) throw new Error(errorText(body, 'Could not load the links.'));
       const d = body?.data || {};
-      setLinks({ facebook: d.facebook || '', instagram: d.instagram || '', youtube: d.youtube || '', website: d.website || '' });
+      setLinks({ facebook: d.facebook || '', instagram: d.instagram || '', x: d.x || '', youtube: d.youtube || '', website: d.website || '' });
       setScope(d.scope || 'none');
       setAllBranches(d.scope === 'all' && isSuper);
     } catch (e) {
@@ -115,7 +116,7 @@ export default function SocialLinks() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
         <Text style={{ color: colors.muted, fontSize: 14, lineHeight: 20 }}>
-          These buttons appear under &quot;Follow us&quot; on the home page of the student app
+          These links fill &quot;School Updates&quot; on the home page of the student app (one tab per network)
           {shell.place ? ` for ${placeTitle(shell.place)}` : ''}. Leave a box empty to hide that button.
         </Text>
         {loading ? (

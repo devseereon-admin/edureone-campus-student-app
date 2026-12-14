@@ -1,10 +1,11 @@
 # Social links add-on for a school's API
 
-Adds the school's **Facebook, Instagram, YouTube and website** links that the
-Edureone Campus student app shows on its home page ("Follow us"). School admins
+Adds the school's **Facebook, Instagram, X, YouTube and website** links. The
+Edureone Campus student app shows them in "School Updates" on its home page:
+one tab per network, with that network's latest posts inside the widget. School admins
 change them in the Edureone Campus (Teacher) app: **More → School social links**.
 
-Until it is installed, the student app simply hides the "Follow us" section.
+Until it is installed, the student app simply hides the "School Updates" section.
 
 ## 1. Add the file
 
@@ -41,7 +42,7 @@ Do this for each school API (MPS staging, MPS live, SAMET, TSG...).
   links, else the "all branches" links. Website falls back to the branch's
   website in its institute profile.
 - `PUT /api/v1/branding/app-links` with `X-Institute-UUID`: body
-  `{"facebook": "...", "instagram": "...", "youtube": "...", "website": "...", "all_branches": false}`.
+  `{"facebook": "...", "instagram": "...", "x": "...", "youtube": "...", "website": "...", "all_branches": false}`.
   Allowed for Super Admin, and for Admin / Institute Admin / Principal of that
   branch. Only the Super Admin can use `all_branches: true`. Empty fields remove
   a link. Facebook / Instagram / YouTube links must point to those sites.
@@ -51,3 +52,11 @@ Do this for each school API (MPS staging, MPS live, SAMET, TSG...).
 ```bash
 curl "https://api-v2.edureone.com/api/v1/branding/app-links?institute_uuid=PASTE_BRANCH_UUID"
 ```
+
+## If your team stores the links in its own admin screen instead
+
+The student app only needs this one public answer, with these field names
+(any missing field just hides that tab):
+
+`GET /api/v1/branding/app-links?institute_uuid=<branch uuid>`
+→ `{"success": true, "data": {"facebook": "https://...", "instagram": "https://...", "x": "https://...", "youtube": "https://...", "website": "https://..."}}`
