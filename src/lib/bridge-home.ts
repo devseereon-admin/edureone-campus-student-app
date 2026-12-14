@@ -27,7 +27,9 @@ export const HOME_FEES_JS = String.raw`
     // Student logins (mobile + OTP) use /student-auth/dashboard; parent and
     // staff-made logins use /student-portal/dashboard. Same answer either way.
     ["dashboard", "/student-portal/dashboard"], ["dashboard", "/student-auth/dashboard"], ["notices", "/student-portal/notices"],
-    ["dues", "/student-dues"], ["payments", "/payments"]
+    ["dues", "/student-dues"], ["payments", "/payments"],
+    // The portal's Social Media page: its answer also feeds the home widget.
+    ["social", "/social-media/links"]
   ];
   var HDRS = ["authorization", "x-institute-uuid", "x-session-year", "x-student-uuid"];
   var apiPath = function (abs) {
@@ -549,45 +551,95 @@ export const HOME_FEES_JS = String.raw`
   };
 
   /* ================= home: social media ================= */
-  var social = { key: null, links: null, ids: {}, tab: null };
+  var social = { key: null, links: null, ids: {}, tab: null, tries: 0 };
   var NETS = [
     ["facebook", "Facebook", "#1877F2", '<path fill="currentColor" stroke="none" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21z"/>'],
     ["instagram", "Instagram", "#E1306C", '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none"/>'],
-    ["x", "X", "#111111", '<path d="M4 4l16 16M20 4L4 20"/>'],
+    ["x", "X", "#111111", '<path fill="currentColor" stroke="none" transform="translate(2.4 2.4) scale(.8)" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>'],
     ["youtube", "YouTube", "#FF0000", '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path fill="currentColor" stroke="none" d="M10 9v6l5.2-3z"/>']
   ];
   var LINKS_ONLY = [["website", "Website", "#0F766E", '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/>']];
+  // https:// in front of bare addresses ("www.facebook.com/x", "facebook.com/x").
+  var fullUrl = function (u) {
+    u = String(u || "").trim();
+    if (!u) return "";
+    if (/^\/\//.test(u)) u = "https:" + u;
+    else if (!/^[a-z][a-z0-9+.-]*:/i.test(u)) u = "https://" + u;
+    return /^https?:\/\//i.test(u) ? u.replace(/^http:/i, "https:") : "";
+  };
+  var socialFrom = function (rows) {
+    var d = {}, ids = {};
+    rows.forEach(function (r) {
+      if (!r || r.is_active === false || r.active === false) return;
+      var k = String(r.platform || r.type || "").toLowerCase().replace(/[^a-z]/g, "");
+      if (k === "twitter" || k === "xtwitter") k = "x";
+      if (k === "schoolwebsite" || k === "web") k = "website";
+      if (!k || d[k]) return;
+      var id = r.platform_id ? String(r.platform_id).trim().replace(/^@/, "") : "";
+      var u = fullUrl(r.url || r.link);
+      if (!u && id) {
+        if (k === "facebook") u = "https://www.facebook.com/" + id;
+        else if (k === "instagram") u = "https://www.instagram.com/" + id;
+        else if (k === "x") u = "https://x.com/" + id;
+        else if (k === "youtube" && /^UC/.test(id)) u = "https://www.youtube.com/channel/" + id;
+      }
+      if (!u) return;
+      d[k] = u;
+      if (id) ids[k] = id;
+    });
+    return { links: d, ids: ids };
+  };
+  var SOCIAL_CACHE = "edureone.app.social.";
   var loadSocial = function () {
     var inst = activeInstitute();
     if (!inst || !apiBase()) return;
-    if (social.key === inst) return;
-    social = { key: inst, links: null, ids: {}, tab: null };
-    var done = function (d, ids) {
+    // The portal's own Social Media page loaded these: use its answer.
+    var seen = api.data.social;
+    if (seen && seen.body && (!social.at || seen.at > social.at)) {
+      var got = socialFrom(listOf(seen.body));
+      social = { key: inst, links: got.links, ids: got.ids, tab: social.key === inst ? social.tab : null, at: seen.at, busy: false, tries: 0 };
+      try { localStorage.setItem(SOCIAL_CACHE + inst, JSON.stringify(got)); } catch (e) {}
+      return;
+    }
+    var now = Date.now();
+    if (social.key === inst && (social.busy || now < (social.next || 0))) return;
+    if (social.key !== inst) {
+      var cached = null;
+      try { cached = JSON.parse(localStorage.getItem(SOCIAL_CACHE + inst) || "null"); } catch (e) {}
+      social = { key: inst, links: cached ? cached.links : null, ids: cached ? cached.ids || {} : {}, tab: null, tries: 0 };
+    }
+    social.busy = true;
+    var finish = function (got, ok) {
       if (social.key !== inst) return;
-      social.links = d || {}; social.ids = ids || {};
+      social.busy = false;
+      if (ok) {
+        social.links = got.links; social.ids = got.ids; social.tries = 0;
+        social.next = Date.now() + 5 * 60 * 1000; // refresh at most every 5 minutes
+        try { localStorage.setItem(SOCIAL_CACHE + inst, JSON.stringify(got)); } catch (e) {}
+      } else {
+        // Network hiccup or the page's sign-in not ready yet: try again soon.
+        social.tries = (social.tries || 0) + 1;
+        social.next = Date.now() + Math.min(60000, 3000 * social.tries);
+        if (!social.links) social.links = {};
+      }
       schedule();
     };
     // The portal's own Social Media module (admin > Social Media) first; the
     // older app-links add-on only when the school API has no such module.
     var addon = function () {
       apiFetch("/branding/app-links?institute_uuid=" + encodeURIComponent(inst), { noAuth: true }).then(function (b) {
-        var d = (b && b.data) || {};
-        if (!d.x && d.twitter) d.x = d.twitter;
-        done(d, {});
-      }).catch(function () { done({}, {}); });
+        var d = (b && b.data) || {}, rows = [];
+        for (var k in d) if (d[k]) rows.push({ platform: k, url: d[k] });
+        finish(socialFrom(rows), true);
+      }).catch(function (err) { finish(null, err && err.status === 404); });
     };
     apiFetch("/social-media/links").then(function (b) {
-      var rows = listOf(b), d = {}, ids = {};
-      rows.forEach(function (r) {
-        if (!r || r.is_active === false) return;
-        var k = String(r.platform || "").toLowerCase();
-        if (k === "twitter") k = "x";
-        if (!k || d[k]) return;
-        d[k] = r.url || (k === "facebook" && r.platform_id ? "https://www.facebook.com/" + r.platform_id : "");
-        if (r.platform_id) ids[k] = String(r.platform_id).trim();
-      });
-      if (rows.length) done(d, ids); else addon();
-    }).catch(addon);
+      var rows = listOf(b);
+      if (rows.length) finish(socialFrom(rows), true); else addon();
+    }).catch(function (err) {
+      if (err && (err.status === 404 || err.status === 405)) addon();
+      else finish(null, false);
+    });
   };
   var handleOf = function (url) {
     try { return new URL(url).pathname.split("/").filter(Boolean)[0] || ""; } catch (e) { return ""; }
@@ -615,51 +667,106 @@ export const HOME_FEES_JS = String.raw`
     var sec = el("section", "eh-sec eh-social");
     var head = el("div", "eh-sechead");
     head.appendChild(el("h3", "eh-title", "Social Media"));
+    sec.__site = el("button", "so-site"); sec.__site.type = "button";
+    head.appendChild(sec.__site);
     sec.appendChild(head);
-    sec.__tabs = el("div", "so-tabs");
+    sec.__tabs = el("div", "so-seg");
     sec.__feed = el("div", "so-feed");
-    sec.__links = el("div", "so-links");
-    sec.appendChild(sec.__tabs); sec.appendChild(sec.__feed); sec.appendChild(sec.__links);
+    sec.appendChild(sec.__tabs); sec.appendChild(sec.__feed);
     return sec;
   };
+  var socialIcon = function (n) {
+    var ic = el("span", "so-tic");
+    ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + n[3] + "</svg>";
+    return ic;
+  };
+  // Clean segmented tabs (one per network the school added), a sliding
+  // highlight, and the chosen network's live feed scrolling inside the card.
   var paintSocial = function (sec) {
     loadSocial();
     var links = social.links || {};
     var ok = function (n) { return /^https:\/\//i.test(String(links[n[0]] || "")); };
     var nets = NETS.filter(ok), extra = LINKS_ONLY.filter(ok);
     if (nets.length && !nets.some(function (n) { return n[0] === social.tab; })) social.tab = nets[0][0];
-    var sig = social.key + ":" + social.tab + ":" + nets.concat(extra).map(function (n) { return links[n[0]] + "#" + (social.ids[n[0]] || ""); }).join("|");
-    if (sec.getAttribute("data-sig") === sig) return;
-    sec.setAttribute("data-sig", sig);
     sec.classList.toggle("edureone-hidden", !nets.length && !extra.length);
-    var tabs = sec.__tabs, feed = sec.__feed, row = sec.__links;
-    tabs.innerHTML = ""; feed.innerHTML = ""; row.innerHTML = "";
-    tabs.classList.toggle("edureone-hidden", nets.length < 2);
-    nets.forEach(function (n) {
-      var t = el("button", "so-tab" + (n[0] === social.tab ? " on" : "")); t.type = "button";
-      var ic = el("span", "so-tic"); ic.style.color = n[0] === social.tab ? "#fff" : n[2]; if (n[0] === social.tab) t.style.background = n[2];
-      ic.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + n[3] + "</svg>";
-      t.appendChild(ic); t.appendChild(el("span", "", n[1]));
-      t.addEventListener("click", function () { social.tab = n[0]; schedule(); });
-      tabs.appendChild(t);
-    });
-    var cur = nets.filter(function (n) { return n[0] === social.tab; })[0];
-    if (cur) {
-      var url = String(links[cur[0]]);
-      var frame = feedFrame(cur[0], url, (sec.clientWidth || 340) - 24, social.ids[cur[0]]);
-      if (frame) feed.appendChild(frame);
-      else feed.appendChild(el("div", "eh-empty", "Latest " + cur[1] + " posts open in the " + cur[1] + " app."));
-      var open = el("button", "so-open", "Open on " + cur[1]); open.type = "button";
-      open.addEventListener("click", function () { post({ type: "external", url: url }); });
-      feed.appendChild(open);
+
+    // Website: a small link in the header.
+    var site = extra[0];
+    var siteSig = site ? links[site[0]] : "";
+    if (sec.__site.getAttribute("data-sig") !== siteSig) {
+      sec.__site.setAttribute("data-sig", siteSig);
+      sec.__site.innerHTML = "";
+      sec.__site.classList.toggle("edureone-hidden", !site);
+      if (site) {
+        sec.__site.appendChild(socialIcon(site));
+        sec.__site.appendChild(el("span", "", "Website"));
+        sec.__site.onclick = function () { post({ type: "external", url: String(links[site[0]]) }); };
+      }
     }
-    feed.classList.toggle("edureone-hidden", !cur);
-    extra.forEach(function (n) {
-      var b = el("button", "so-chip"); b.type = "button";
-      b.appendChild(el("span", "", n[1]));
-      b.addEventListener("click", function () { post({ type: "external", url: String(links[n[0]]) }); });
-      row.appendChild(b);
+
+    // Tabs: rebuilt only when the set of networks changes.
+    var tabs = sec.__tabs;
+    var tabSig = social.key + ":" + nets.map(function (n) { return n[0] + "=" + links[n[0]] + "#" + (social.ids[n[0]] || ""); }).join("|");
+    if (tabs.getAttribute("data-sig") !== tabSig) {
+      tabs.setAttribute("data-sig", tabSig);
+      tabs.innerHTML = "";
+      tabs.style.setProperty("--n", String(Math.max(1, nets.length)));
+      tabs.appendChild(el("span", "so-ind"));
+      nets.forEach(function (n) {
+        var t = el("button", "so-tab"); t.type = "button";
+        t.setAttribute("role", "tab"); t.setAttribute("data-net", n[0]);
+        t.style.setProperty("--c", n[2]);
+        t.appendChild(socialIcon(n)); t.appendChild(el("span", "so-tl", n[1]));
+        t.addEventListener("click", function () {
+          if (social.tab === n[0]) return;
+          social.tab = n[0];
+          try { if (navigator.vibrate) navigator.vibrate(5); } catch (e) {}
+          schedule();
+        });
+        tabs.appendChild(t);
+      });
+      sec.__feed.removeAttribute("data-sig");
+    }
+    tabs.classList.toggle("edureone-hidden", nets.length < 2);
+    var idx = 0;
+    Array.prototype.forEach.call(tabs.querySelectorAll(".so-tab"), function (t, i) {
+      var on = t.getAttribute("data-net") === social.tab;
+      if (on) idx = i;
+      t.classList.toggle("on", on);
+      t.setAttribute("aria-selected", on ? "true" : "false");
     });
+    var ind = tabs.querySelector(".so-ind");
+    if (ind) ind.style.transform = "translateX(" + (idx * 100) + "%)";
+
+    // Feed for the chosen tab.
+    var feed = sec.__feed;
+    var cur = nets.filter(function (n) { return n[0] === social.tab; })[0];
+    var feedSig = cur ? tabSig + ">" + cur[0] : "";
+    feed.classList.toggle("edureone-hidden", !cur);
+    if (feed.getAttribute("data-sig") === feedSig) return;
+    feed.setAttribute("data-sig", feedSig);
+    feed.innerHTML = "";
+    if (!cur) return;
+    var url = String(links[cur[0]]);
+    var box = el("div", "so-box");
+    var frame = feedFrame(cur[0], url, (sec.clientWidth || 340) - 26, social.ids[cur[0]]);
+    if (frame) {
+      box.classList.add("loading");
+      frame.addEventListener("load", function () { box.classList.remove("loading"); });
+      setTimeout(function () { box.classList.remove("loading"); }, 6000);
+      box.appendChild(frame);
+    } else {
+      var empty = el("div", "so-empty");
+      empty.appendChild(socialIcon(cur));
+      empty.appendChild(el("div", "", "See the latest " + cur[1] + " posts from your school."));
+      box.appendChild(empty);
+    }
+    feed.appendChild(box);
+    var open = el("button", "so-open"); open.type = "button";
+    open.appendChild(el("span", "", "Open in " + cur[1]));
+    open.appendChild(el("span", "so-arrow", "↗"));
+    open.addEventListener("click", function () { post({ type: "external", url: url }); });
+    feed.appendChild(open);
   };
 
   /* ================= home: put it together ================= */
@@ -1163,15 +1270,27 @@ export const HOME_FEES_CSS =
   '.cal-date{width:38px;flex:0 0 auto;text-align:center;display:flex;flex-direction:column;line-height:1.1}.cal-date b{font-size:17px}.cal-date span{font-size:11px;color:var(--muted-foreground);text-transform:uppercase}' +
   '.cal-text{min-width:0}.cal-title{font-size:14px;font-weight:600;overflow-wrap:anywhere}.cal-sub{font-size:12px;color:var(--muted-foreground)}' +
   // School updates (social): tabs per network, the feed scrolls inside
-  '.so-tabs{display:flex;gap:6px;padding:0 12px 10px;flex-wrap:wrap}' +
-  '.so-tab{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:17px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:13px;font-weight:650;font-family:inherit}' +
-  '.so-tab.on{color:#fff;border-color:transparent}' +
-  '.so-tic{display:inline-flex}.so-tic svg{width:16px;height:16px}' +
-  '.so-feed{margin:0 12px;display:flex;flex-direction:column;gap:8px}' +
-  '.so-frame{display:block;width:100%;height:460px;border:0;border-radius:14px;background:var(--card);overflow:auto}' +
-  '.so-open{height:40px;border-radius:12px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:14px;font-weight:600;font-family:inherit}' +
-  '.so-links{display:flex;flex-wrap:wrap;gap:6px;padding:10px 12px 0}.so-links:empty{display:none}' +
-  '.so-chip{height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--border);background:var(--background);color:var(--primary);font-size:13px;font-weight:600;font-family:inherit}' +
+  '.eh-social .eh-sechead{display:flex;align-items:center;justify-content:space-between}' +
+  '.so-site{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 11px;border-radius:15px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:12.5px;font-weight:600;font-family:inherit;transition:transform .15s ease}' +
+  '.so-site:active{transform:scale(.96)}.so-site .so-tic{color:#0F766E}' +
+  '.so-seg{position:relative;display:grid;grid-template-columns:repeat(var(--n,1),minmax(0,1fr));margin:0 12px 12px;padding:4px;border-radius:14px;background:color-mix(in oklch,var(--muted,#eef1f6) 85%,transparent);isolation:isolate}' +
+  '.so-ind{position:absolute;z-index:0;top:4px;bottom:4px;left:4px;width:calc((100% - 8px) / var(--n,1));border-radius:11px;background:var(--card,#fff);box-shadow:0 1px 3px rgba(16,24,48,.12),0 1px 1px rgba(16,24,48,.04);transition:transform .32s cubic-bezier(.22,.9,.3,1);will-change:transform}' +
+  '.so-tab{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;height:52px;padding:0 2px;border:0;background:transparent;color:var(--muted-foreground,#64748b);font-size:11.5px;letter-spacing:.01em;font-weight:600;font-family:inherit;transition:color .2s ease;-webkit-tap-highlight-color:transparent}' +
+  '.so-tab.on{color:var(--foreground)}' +
+  '.so-tab .so-tic{color:currentColor;transition:color .2s ease}.so-tab.on .so-tic{color:var(--c)}' +
+  'html.dark .so-tab.on[data-net=x] .so-tic{color:#fff}' +
+  '.so-tl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.so-tic{display:inline-flex;flex:0 0 auto}.so-tic svg{width:16px;height:16px}.so-tab .so-tic svg{width:19px;height:19px}' +
+  '.so-feed{margin:0 12px;display:flex;flex-direction:column;gap:10px}' +
+  '@keyframes so-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}' +
+  '.so-box{animation:so-in .28s ease both;position:relative;border-radius:14px;overflow:hidden;border:1px solid var(--border);background:var(--card)}' +
+  '.so-box.loading::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(148,163,184,.16) 50%,transparent 70%) var(--card);background-size:200% 100%;animation:so-sh 1.2s linear infinite}' +
+  '@keyframes so-sh{from{background-position:120% 0}to{background-position:-80% 0}}' +
+  '.so-frame{display:block;width:100%;height:440px;border:0;background:transparent}' +
+  '.so-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 16px;text-align:center;color:var(--muted-foreground);font-size:13.5px}.so-empty .so-tic svg{width:28px;height:28px}' +
+  '.so-open{display:flex;align-items:center;justify-content:center;gap:6px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:14px;font-weight:600;font-family:inherit;transition:transform .15s ease}' +
+  '.so-open:active{transform:scale(.98)}.so-arrow{opacity:.6}' +
+  '@media (prefers-reduced-motion:reduce){.so-ind,.so-box{transition:none!important;animation:none!important}}' +
   // Syllabus screen
   '.sy-view{position:fixed;inset:0;z-index:2147482500;background:var(--background);color:var(--foreground);display:flex;flex-direction:column}' +
   '.sy-head{display:flex;align-items:center;gap:10px;padding:calc(var(--eapp-top,0px) + 8px) 12px 10px;border-bottom:1px solid var(--border);background:color-mix(in oklch,var(--background) 85%,transparent)}' +

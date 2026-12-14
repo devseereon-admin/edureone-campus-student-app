@@ -274,6 +274,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".edureone-confirm .ec-actions{flex-direction:row-reverse}.edureone-confirm .ec-actions button{flex:1}" +
     "@keyframes edureone-fade{from{opacity:0}to{opacity:1}}" +
     "@keyframes edureone-up{from{transform:translateY(100%)}to{transform:none}}" +
+    "@media (prefers-reduced-motion:reduce){.edureone-sheet,.edureone-sheet .es-panel,.edureone-confirm,.eh-panel.open,.eg-view,.sy-view{animation:none!important;transition:none!important}}" +
     "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}" +
     // Home extras (greeting, notice board, gallery, social) and the fees page.
     ${JSON.stringify(HOME_FEES_CSS)};
