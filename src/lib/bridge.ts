@@ -23,6 +23,8 @@
  * It never changes what the portal does in a normal browser.
  */
 
+import { HOME_FEES_CSS, HOME_FEES_JS } from './bridge-home';
+
 export type BridgeMessage =
   | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
@@ -64,7 +66,15 @@ export const SIGN_OUT_SCRIPT = `(function(){
  * Only runs on the portal itself: payment gateway pages and other sites the
  * portal redirects to are left untouched.
  */
-export type ShellBrand = { name?: string; short?: string; branch?: string; logo?: string; edgeBack?: boolean };
+export type ShellBrand = {
+  name?: string;
+  short?: string;
+  branch?: string;
+  logo?: string;
+  edgeBack?: boolean;
+  /** The school's API base (e.g. https://api.example.com/api/v1), until the portal's own calls show it. */
+  api?: string;
+};
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
   if (window.__edureoneShell) return;
@@ -235,7 +245,9 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".edureone-confirm .ec-actions{flex-direction:row-reverse}.edureone-confirm .ec-actions button{flex:1}" +
     "@keyframes edureone-fade{from{opacity:0}to{opacity:1}}" +
     "@keyframes edureone-up{from{transform:translateY(100%)}to{transform:none}}" +
-    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}";
+    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}" +
+    // Home extras (greeting, notice board, gallery, social) and the fees page.
+    ${JSON.stringify(HOME_FEES_CSS)};
   var addStyle = function () {
     if (!document.head || document.getElementById("edureone-shell-css")) return;
     var s = document.createElement("style");
@@ -856,17 +868,18 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     lib: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
     bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
     door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M13 4.6V20H5V6.6a2 2 0 0 1 1.5-1.9l4-1A2 2 0 0 1 13 4.6zM10 12v.01"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/><circle cx="17" cy="17" r="0.5"/>',
     wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
   };
   var GROUPS = [
-    { key: "academic", title: "Academic", sub: "Timetable, homework, syllabus, exams", icon: "book", tone: "a", items: [
-      ["Timetable", "/student/timetable", "clock"], ["Homework", "/student/assignments", "clip"],
-      ["Syllabus & Study Material", "/student/materials", "file"], ["Exams & Results", "/student/exams", "award"],
+    { key: "academic", title: "Academic", sub: "Profile, homework, timetable, syllabus", icon: "book", tone: "a", items: [
+      ["Student Profile", "/profile", "user"], ["Homework", "/student/assignments", "clip"],
+      ["Timetable", "/student/timetable", "clock"], ["Syllabus", "/student/materials", "file"],
       ["Academic Updates", "/student/notices", "mega"]] },
-    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, gallery, fees", icon: "star", tone: "b", items: [
-      ["Attendance", "/student/attendance", "check"], ["Holiday List", "/student/notices", "sun"],
-      ["Gallery", "/student/gallery", "image"], ["Fees", "/student/fees", "rupee"], ["Library", "/student/library", "lib"],
-      ["Transport", "/student/transport", "bus"], ["Gate Pass", "/student/gate-pass", "door"], ["Wallet", "/student/wallet", "wallet"]] }
+    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, fees, circulars", icon: "star", tone: "b", items: [
+      ["Attendance", "/student/attendance", "check"], ["Holiday List", "/student/calendar", "sun"],
+      ["Fees", "/student/fees", "rupee"], ["Circulars", "/student/notices", "doc"]] }
   ];
   var svgOf = function (name) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + "</svg>";
@@ -922,6 +935,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     grid.parentNode.insertBefore(box || buildHome(), grid);
   };
 
+${HOME_FEES_JS}
+
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;
   var bgColor = function () {
@@ -935,7 +950,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
+    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -946,6 +961,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     tableCards();
     markKpis();
     homeSections();
+    homeExtras();
+    feesPage();
     markRows();
     focusItem();
   };
@@ -980,6 +997,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   window.__edureoneBack = function () {
     if (closeMenu()) return true;
     if (q(".edureone-sheet")) { closeSheet(); return true; }
+    var viewer = q(".eg-view");
+    if (viewer) { viewer.remove(); schedule(); return true; }
     if (!canBack()) return false;
     stack.pop();
     saveStack();

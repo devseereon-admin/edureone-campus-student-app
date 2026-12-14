@@ -10,6 +10,7 @@ import { APP_VERSION, BRAND } from '@/lib/config';
 import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
 import { FIXED_SCHOOL, placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
+import { canEditSocialLinks } from '@/lib/social-links';
 
 const PRIVACY_URL = BRAND.privacyPolicyUrl;
 
@@ -101,6 +102,17 @@ export default function More() {
             }}
           />
           <Row icon="person-outline" title="My profile" onPress={() => open('/profile')} />
+          {canEditSocialLinks(shell.user.role) ? (
+            <Row
+              icon="share-social-outline"
+              title="School social links"
+              subtitle="Facebook, Instagram, YouTube and website in the student app"
+              onPress={() => {
+                router.back();
+                router.push('/social-links');
+              }}
+            />
+          ) : null}
         </>
       ) : null}
 

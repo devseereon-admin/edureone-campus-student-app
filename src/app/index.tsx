@@ -96,10 +96,11 @@ function Portal({ place }: { place: Place }) {
         short: place.school.shortName,
         branch: place.branch?.name,
         logo: place.school.logo,
+        api: place.school.api,
         // iPhone: swipe from the left edge goes back (the app's own page list).
         edgeBack: Platform.OS === 'ios',
       }),
-    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo],
+    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo, place.school.api],
   );
   // A side menu, popup or sheet is covering the page: hide the tab bar.
   const [overlay, setOverlay] = useState(false);
