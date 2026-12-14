@@ -28,6 +28,8 @@
  * It never changes what the portal does in a normal browser.
  */
 
+import { STAFF_UI_CSS } from './bridge-staff-ui';
+
 export type BridgeMessage =
   | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
@@ -344,7 +346,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".edureone-confirm .ec-actions{flex-direction:row-reverse}.edureone-confirm .ec-actions button{flex:1}" +
     "@keyframes edureone-fade{from{opacity:0}to{opacity:1}}" +
     "@keyframes edureone-up{from{transform:translateY(100%)}to{transform:none}}" +
-    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}";
+    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}" +
+    ${JSON.stringify(STAFF_UI_CSS)};
   var addStyle = function () {
     if (!document.head || document.getElementById("edureone-shell-css")) return;
     var s = document.createElement("style");
@@ -786,7 +789,22 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     if (text != null) n.textContent = text;
     return n;
   };
-  var renderTable = function (table, host) {
+  // A cell that holds a small list (e.g. "Components & Status": one line per
+  // fee component) is shown as a compact list inside the card.
+  var listRows = function (cell) {
+    var wrap = cell.firstElementChild;
+    if (!wrap || cell.children.length !== 1 || wrap.children.length < 2) return null;
+    var out = [];
+    for (var i = 0; i < wrap.children.length; i++) {
+      var r = wrap.children[i];
+      if (r.children.length < 2) return null;
+      out.push(Array.prototype.map.call(r.children, textOf).filter(Boolean));
+    }
+    return out;
+  };
+  var MONEY = /^(₹|rs\\.?|inr)\\s?[\\d,.]+\\s*(l|cr|k)?$|^-?[\\d,]+\\.\\d\\d$/i;
+  var STATUS_WORD = /^(paid|pending|partial|overdue|due|unpaid|active|inactive|waived|cancelled|present|absent|approved|rejected)$/i;
+  var renderTable = function (table, host, inDialog) {
     var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), textOf);
     var rows = table.querySelectorAll("tbody tr");
     var sig = heads.join("|") + "#" + Array.prototype.map.call(rows, function (r) {
@@ -795,21 +813,28 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     }).join("#") + (isChecked(checkboxIn(table.querySelector("thead"))) ? "A" : "");
     var box = table.__etBox;
     if (!box || !box.isConnected) {
-      box = el("div", "et-list");
+      box = el("div", "et-list" + (inDialog ? " et-dialog" : ""));
       box.__src = table;
+      box.__open = {};
       table.__etBox = box;
       host.parentNode.insertBefore(box, host);
     }
     if (box.getAttribute("data-sig") === sig) return;
     box.setAttribute("data-sig", sig);
     box.innerHTML = "";
-    var find = function (re) { for (var i = 0; i < heads.length; i++) if (re.test(heads[i])) return i; return -1; };
-    var titleCol = find(/component|fee head|particular|title|subject|description|reason|item|purpose|account|book|name/i);
-    var amtCol = find(/due|balance|payable|net|amount/i);
-    if (amtCol < 0) amtCol = find(/total|paid|fee$|credit|debit|fine/i);
-    var statusCol = find(/status/i);
+    var find = function (re, not) { for (var i = 0; i < heads.length; i++) if (re.test(heads[i]) && !(not && not.test(heads[i]))) return i; return -1; };
+    var skip = function (i) { return /^(#|s\\.?\\s?no\\.?|sl\\.?\\s?no\\.?|sr\\.?\\s?no\\.?)$/i.test(heads[i] || ""); };
+    // The card's title: the person or thing the row is about.
+    var titleCol = find(/^(student|student name|name|full name|employee|staff|teacher|title|institute name|book|item)$/i);
+    if (titleCol < 0) titleCol = find(/student|name|component|fee head|particular|title|subject|description|reason|item|purpose|account|book/i, /\\b(no|number|id|code)\\b|&|father|mother|guardian/i);
+    // The amount that matters most: what is still owed, else the amount.
+    var amtCol = find(/balance|outstanding|payable|^due|due amount|net/i, /&|date|day/i);
+    if (amtCol < 0) amtCol = find(/amount/i, /&/);
+    if (amtCol < 0) amtCol = find(/total|paid|fee$|credit|debit|fine/i, /&|date/i);
+    var statusCol = find(/^(status|payment status|fee status)$/i);
+    if (statusCol < 0) statusCol = find(/status/i, /&|component/i);
     var subCols = [];
-    heads.forEach(function (h, i) { if (/month|date|period|term|instal|day|time|pass no/i.test(h) && i !== titleCol) subCols.push(i); });
+    heads.forEach(function (h, i) { if (/month|date|period|term|instal|day|time|pass no/i.test(h) && i !== titleCol && i !== amtCol) subCols.push(i); });
     var allCb = checkboxIn(table.querySelector("thead"));
     if (allCb) {
       var bar = el("div", "et-bar" + (isChecked(allCb) ? " et-sel" : ""));
@@ -818,7 +843,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       bar.addEventListener("click", function () { allCb.click(); setTimeout(schedule, 60); });
       box.appendChild(bar);
     }
-    Array.prototype.forEach.call(rows, function (r) {
+    Array.prototype.forEach.call(rows, function (r, rowIndex) {
       var cells = r.cells;
       if (!cells || cells.length < 2) {
         if (textOf(r)) box.appendChild(el("div", "et-empty", textOf(r)));
@@ -834,7 +859,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           cb.click();
           setTimeout(schedule, 60);
         });
-      } else {
+      } else if (!inDialog) {
         // Rows that open something on the website (e.g. a gate pass) do the same here.
         // A row with a link (e.g. a student's name) opens that page; otherwise the row's own click.
         card.addEventListener("click", function (e) {
@@ -844,17 +869,29 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           else r.click();
         });
       }
-      var main = el("div", "et-main"), side = el("div", "et-side");
+      var main = el("div", "et-main"), head = el("div", "et-head"), titles = el("div", "et-titles"), side = el("div", "et-side");
       var used = {}, tCol = titleCol;
-      if (tCol < 0 || !textOf(cells[tCol])) {
-        for (var i = 0; i < cells.length; i++) if (!checkboxIn(cells[i]) && textOf(cells[i]) && i !== amtCol && i !== statusCol) { tCol = i; break; }
+      if (tCol < 0 || !cells[tCol] || !textOf(cells[tCol])) {
+        tCol = -1;
+        for (var i = 0; i < cells.length; i++) if (!skip(i) && !checkboxIn(cells[i]) && textOf(cells[i]) && i !== amtCol && i !== statusCol && !listRows(cells[i])) { tCol = i; break; }
       }
       used[tCol] = 1;
-      main.appendChild(el("div", "et-title", textOf(cells[tCol]) || "—"));
-      var sub = [];
+      // "Kabir Jena" + "MPS/2027/10238" in one cell: name as the title, number below it.
+      var tCell = cells[tCol], sub = [];
+      if (tCell && tCell.children.length >= 2 && !tCell.querySelector("button")) {
+        titles.appendChild(el("div", "et-title", textOf(tCell.children[0]) || "—"));
+        for (var k2 = 1; k2 < tCell.children.length; k2++) if (textOf(tCell.children[k2])) sub.push(textOf(tCell.children[k2]));
+      } else {
+        titles.appendChild(el("div", "et-title", textOf(tCell) || "—"));
+      }
       subCols.forEach(function (i) { if (cells[i] && textOf(cells[i]) && !used[i]) { sub.push(textOf(cells[i])); used[i] = 1; } });
-      if (sub.length) main.appendChild(el("div", "et-sub", sub.join(" · ")));
-      if (amtCol >= 0 && cells[amtCol]) { side.appendChild(el("div", "et-amt", textOf(cells[amtCol]))); used[amtCol] = 1; }
+      if (sub.length) titles.appendChild(el("div", "et-sub", sub.join(" · ")));
+      if (amtCol >= 0 && cells[amtCol] && textOf(cells[amtCol])) {
+        var amt = el("div", "et-amt", textOf(cells[amtCol]));
+        if (heads[amtCol] && !/^amount$/i.test(heads[amtCol])) amt.insertBefore(el("small", "", heads[amtCol]), amt.firstChild);
+        side.appendChild(amt);
+        used[amtCol] = 1;
+      }
       if (statusCol >= 0 && cells[statusCol] && textOf(cells[statusCol])) {
         var sc = cells[statusCol], st = textOf(sc), stNote = "";
         if (sc.children.length > 1) {
@@ -865,7 +902,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
         if (stNote) side.appendChild(el("div", "et-note", stNote));
         used[statusCol] = 1;
       }
-      var extra = el("div", "et-extra"), btns = el("div", "et-btns");
+      head.appendChild(titles);
+      if (side.childNodes.length) head.appendChild(side);
+      main.appendChild(head);
+      var grid = el("div", "et-grid"), lists = [], btns = el("div", "et-btns");
       for (var j = 0; j < cells.length; j++) {
         var cell = cells[j];
         cell.querySelectorAll("button:not([role=checkbox])").forEach(function (bt) {
@@ -874,25 +914,66 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           var b = el("button", "", label);
           b.type = "button";
           b.disabled = bt.disabled;
-          b.addEventListener("click", function (e) { e.stopPropagation(); bt.click(); });
+          b.addEventListener("click", function (e) { e.stopPropagation(); pressButton(bt); });
           btns.appendChild(b);
         });
-        if (used[j] || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
-        var item = el("span");
-        if (heads[j]) item.appendChild(el("span", "", heads[j] + " "));
+        if (used[j] || skip(j) || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
+        var lr = listRows(cell);
+        if (lr) { lists.push({ head: heads[j], rows: lr }); continue; }
+        var item = el("div");
+        item.appendChild(el("span", "", heads[j] || ""));
         item.appendChild(el("b", "", cellText(cell)));
-        extra.appendChild(item);
+        if (cellText(cell).length > 22) item.className = "et-wide";
+        grid.appendChild(item);
       }
-      if (extra.childNodes.length) main.appendChild(extra);
+      if (grid.childNodes.length) main.appendChild(grid);
+      lists.forEach(function (L, li) {
+        var wrap = el("div", "et-sublist"), key = rowIndex + ":" + li, open = !!box.__open[key], SHOW = 3;
+        if (L.head) wrap.appendChild(el("div", "et-shead", L.head));
+        L.rows.forEach(function (parts, n) {
+          if (!open && n >= SHOW) return;
+          var row = el("div", "et-srow"), name = [], money = "", pill = "";
+          parts.forEach(function (p) { if (!money && MONEY.test(p)) money = p; else if (!pill && STATUS_WORD.test(p)) pill = p; else name.push(p); });
+          row.appendChild(el("span", "", name.join(" · ") || "—"));
+          if (pill) row.appendChild(el("span", "et-pill " + pillTone(pill), pill));
+          if (money) row.appendChild(el("b", "", money));
+          wrap.appendChild(row);
+        });
+        if (L.rows.length > SHOW) {
+          var more = el("button", "et-more", open ? "Show less" : "Show all " + L.rows.length);
+          more.type = "button";
+          more.addEventListener("click", function (e) {
+            e.stopPropagation();
+            box.__open[key] = !open;
+            box.removeAttribute("data-sig");
+            renderTable(table, host, inDialog);
+          });
+          wrap.appendChild(more);
+        }
+        main.appendChild(wrap);
+      });
       if (btns.childNodes.length) main.appendChild(btns);
       card.appendChild(main);
-      if (side.childNodes.length) card.appendChild(side);
       box.appendChild(card);
     });
   };
+  // A row's own button. Menus ("...") open on pointer down, as a sheet at the bottom.
+  var pressButton = function (bt) {
+    if (bt.getAttribute("aria-haspopup") === "menu") {
+      document.documentElement.classList.add("edureone-rowmenu");
+      bt.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+      var watch = function () {
+        if (bt.getAttribute("aria-expanded") === "true" || q("[role=menu]")) { setTimeout(watch, 300); return; }
+        document.documentElement.classList.remove("edureone-rowmenu");
+      };
+      setTimeout(watch, 400);
+      return;
+    }
+    bt.click();
+  };
   // Icon-only buttons (eye, pencil, bin...) get a word on the phone cards.
   var ICON_WORDS = [["eye", "View"], ["pencil", "Edit"], ["pen", "Edit"], ["trash", "Delete"], ["download", "Download"],
-    ["printer", "Print"], ["file-text", "Details"], ["send", "Send"], ["check", "Approve"], ["x", "Reject"], ["ban", "Block"]];
+    ["printer", "Print"], ["ellipsis", "Actions"], ["file-text", "Details"], ["send", "Send"], ["check", "Approve"], ["x", "Reject"], ["ban", "Block"]];
   var iconLabel = function (bt) {
     var svg = bt.querySelector("svg");
     var cls = svg ? String(svg.getAttribute("class") || "") : "";
@@ -900,10 +981,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     return "";
   };
   var tableCards = function () {
-    var tables = document.querySelectorAll("main table");
+    var tables = document.querySelectorAll("main table, [role=dialog] table");
     for (var i = 0; i < tables.length; i++) {
       var t = tables[i];
-      if (t.closest("[role=dialog]")) continue;
+      var dlg = !!t.closest("[role=dialog]");
       var host = t.__etHost;
       if (!host || !host.isConnected) {
         // The scrolling box around the table (it may be a few levels up, e.g.
@@ -933,7 +1014,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           if (/min-w-\\[/.test(mw.className)) mw.style.minWidth = "0";
         }
       }
-      renderTable(t, host);
+      renderTable(t, host, dlg);
     }
   };
 
