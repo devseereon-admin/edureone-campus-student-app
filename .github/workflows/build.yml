@@ -219,22 +219,25 @@ jobs:
     name: iOS
     needs: checks
     if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.ios == 'true' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     env:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm }
-      # Expo SDK 58's expo-modules-jsi needs a newer Swift compiler than the
-      # macos-15 image has (Xcode 26.2/26.3 fail with "sending 'slot' risks
-      # causing data races"), so use the newest Xcode on the macos-26 image.
+      # Apple wants App Store builds made with the iOS 27 SDK (Xcode 27), so
+      # the iOS job runs on GitHub's Xcode 27 image (macOS 27) and picks its
+      # newest released Xcode (never a beta).
       - name: Select Xcode
         run: |
           ls -d /Applications/Xcode_*.app
-          X=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE "beta|release_candidate|_rc" | sort -V | tail -1)
+          [ -n "$X" ] || X=$(xcode-select -p | sed "s#/Contents/Developer##")
           sudo xcode-select -s "$X"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v pod >/dev/null || sudo gem install cocoapods --no-document
       - run: npm ci
 
       - name: Firebase config (iOS push)

@@ -75,23 +75,50 @@ export type ShellBrand = {
   edgeBack?: boolean;
   /** The school's API base (e.g. https://api.example.com/api/v1), until the portal's own calls show it. */
   api?: string;
+  /** Height (px) of the status bar / notch / punch hole / Dynamic Island area the page is drawn under. */
+  top?: number;
 };
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
   if (window.__edureoneShell) return;
   if (${JSON.stringify(portalOrigin)} && location.origin !== ${JSON.stringify(portalOrigin)}) return;
   window.__edureoneShell = { version: 1 };
+  // Full-screen app: the page is drawn under the status bar, notch, punch hole
+  // or Dynamic Island. --eapp-top is that area's height; bars and headers pad
+  // their content by it, so nothing sits under the cut-out.
+  // Kept in its own <style> (the portal rewrites <html style> for its theme).
+  var insetTop = 0;
+  window.__edureoneInsets = function (top) {
+    if (top != null) insetTop = Math.max(0, Math.round(top || 0));
+    try {
+      var root = document.head || document.documentElement;
+      if (!root) return;
+      var st = document.getElementById("edureone-insets");
+      if (!st) { st = document.createElement("style"); st.id = "edureone-insets"; root.appendChild(st); }
+      st.textContent = ":root{--eapp-top:" + insetTop + "px}";
+    } catch (e) {}
+  };
+  window.__edureoneInsets(${JSON.stringify(brand.top || 0)});
+  document.addEventListener("DOMContentLoaded", function () { window.__edureoneInsets(); });
   var post = function (msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
   };
 
   /* ---- look: the native tab bar replaces the portal's mobile bottom bar ---- */
-  // The app already keeps the portal below the status bar, so the portal's own
-  // safe-area padding would add a second, empty strip at the top. Pages also
-  // leave room at the bottom for the floating tab bar (--edureone-tabbar).
+  // The page runs full screen: the top bar's background reaches behind the
+  // status bar / notch, and its content starts below it (--eapp-top). Pages
+  // with no top bar (login, child picker) and side panels move down the same
+  // way. Pages also leave room at the bottom for the floating tab bar
+  // (--edureone-tabbar).
   var css = ".app-bottom-nav{display:none!important}" +
-    "html.in-edureone-app .app-topbar{padding-top:0!important;height:3.5rem!important}" +
-    "html.in-edureone-app .app-mobile-sidebar{padding-top:0!important;padding-bottom:0!important}" +
+    "html.in-edureone-app .app-topbar{padding-top:var(--eapp-top,0px)!important;height:calc(3.5rem + var(--eapp-top,0px))!important;box-sizing:border-box!important}" +
+    // The portal sets these with !important inside its "base" layer, which beats
+    // any unlayered !important; joining that layer with a stronger selector wins.
+    "@layer base{html.in-edureone-app .app-mobile-sidebar{padding-top:var(--eapp-top,0px)!important;padding-bottom:0!important}}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)){padding-top:var(--eapp-top,0px)}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)) .min-h-screen{min-height:calc(100vh - var(--eapp-top,0px))!important}" +
+    "html.in-edureone-app [role=dialog].inset-y-0:not(.app-mobile-sidebar),html.in-edureone-app [role=dialog].inset-x-0.top-0{padding-top:calc(var(--eapp-top,0px) + 1rem)!important}" +
+    "html.in-edureone-app [data-sonner-toaster][data-y-position=top]{top:calc(var(--eapp-top,0px) + 12px)!important}" +
     "html.in-edureone-app main{padding-bottom:calc(var(--edureone-tabbar,0px) + 12px)!important}" +
     "html.in-edureone-app body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}" +
     // Student & parent app: the staff "User login" link stays on the website only.
@@ -956,6 +983,69 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
 
 ${HOME_FEES_JS}
+
+  /* ---- stay current: reload when the school deploys a new portal version ---- */
+  // A new module (e.g. a new sidebar entry) arrives as a new portal build. The
+  // page checks the live index.html on open, when the app comes back to the
+  // front and every 5 minutes; if its main script changed, the page reloads
+  // itself at a quiet moment (no typing, no popup or menu open).
+  (function () {
+    var KEY = "edureone.app.ver";
+    var mainOf = function (html) {
+      var m = /[/]assets[/]index-[A-Za-z0-9_-]+[.]js/.exec(html || "");
+      return m ? m[0] : "";
+    };
+    var current = function () {
+      var s = document.querySelector("script[type=module][src*='/assets/index-']");
+      return s ? mainOf(s.getAttribute("src")) : "";
+    };
+    var pending = "", last = 0, hiddenAt = 0;
+    var quiet = function () {
+      var a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+      if (document.querySelector("[role=dialog][data-state=open],[role=alertdialog],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view")) return false;
+      return document.visibilityState === "visible";
+    };
+    var apply = function () {
+      if (!pending || !quiet()) return;
+      try {
+        if (sessionStorage.getItem(KEY) === pending) return; // tried once already; don't loop on a stale cache
+        sessionStorage.setItem(KEY, pending);
+      } catch (e) {}
+      location.reload();
+    };
+    var check = function () {
+      var now = Date.now();
+      if (now - last < 20000) { apply(); return; }
+      last = now;
+      var mine = current();
+      if (!mine || !window.fetch) return;
+      fetch(location.origin + "/?_v=" + now, { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.text() : ""; })
+        .then(function (html) {
+          var live = mainOf(html);
+          if (live && live !== mine) { pending = live; apply(); }
+        })
+        .catch(function () {});
+    };
+    var resume = function (away) {
+      // Back after a long break: fresh page, so menus and data are current.
+      if (away > 30 * 60 * 1000 && quiet()) { location.reload(); return; }
+      last = 0;
+      check();
+    };
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt) { var away = Date.now() - hiddenAt; hiddenAt = 0; resume(away); }
+    });
+    // The app tells the page when it returns to the front (Android WebViews
+    // don't always fire visibilitychange).
+    window.__edureoneResume = function (away) { hiddenAt = 0; resume(away || 0); };
+    setInterval(function () { if (document.visibilityState === "visible") check(); }, 5 * 60 * 1000);
+    setInterval(function () { if (pending) apply(); }, 15000);
+    if (document.readyState === "complete") setTimeout(check, 4000);
+    else window.addEventListener("load", function () { setTimeout(check, 4000); });
+  })();
 
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;

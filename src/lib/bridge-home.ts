@@ -212,51 +212,6 @@ export const HOME_FEES_JS = String.raw`
     if (head && head.tagName !== "MAIN" && !head.classList.contains("edureone-hidden")) head.classList.add("edureone-hidden");
   };
 
-  /* ================= home: overview ================= */
-  var OV_ICONS = {
-    att: '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15l2 2 4-4"/>',
-    fee: '<path d="M6 3h12M6 8h12M15 21L6 13h3a5 5 0 0 0 0-10"/>',
-    asg: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 12h6M9 16h4"/>',
-    res: '<circle cx="12" cy="8" r="6"/><path d="M15.5 13.5L17 22l-5-3-5 3 1.5-8.5"/>'
-  };
-  var overview = function (box) {
-    var d = dash();
-    var sig = d ? (api.data.dashboard.at + "") : "wait";
-    var ov = box.querySelector(".eh-overview");
-    if (!ov) {
-      ov = el("section", "eh-overview");
-      var hello = box.querySelector(".eh-hello");
-      box.insertBefore(ov, hello ? hello.nextSibling : box.firstChild);
-    }
-    if (ov.getAttribute("data-sig") === sig) return;
-    ov.setAttribute("data-sig", sig);
-    ov.innerHTML = "";
-    ov.appendChild(el("div", "eh-heading", "Overview"));
-    var grid = el("div", "ov-grid");
-    var s = (d && d.summary) || {}, f = (d && d.fees) || {};
-    var res = d && Array.isArray(d.latest_results) ? d.latest_results.filter(function (r) { return r && (r.percentage || r.grade); }) : [];
-    var r0 = res[0];
-    var cards = [
-      ["att", "Attendance", d ? (s.attendance_percentage != null ? Math.round(num(s.attendance_percentage) * 10) / 10 + "%" : "—") : "…", "This year", "/student/attendance", "g"],
-      ["fee", "Fee Dues", d ? inr(f.balance_amount) : "…", d ? (num(f.balance_amount) > 0 ? (f.next_due_date ? "Next due " + fmtDate(f.next_due_date) : "To be paid") : "All paid") : "", "/student/fees", num(f.balance_amount) > 0 ? "o" : "g"],
-      ["asg", "Assignments", d ? String(s.pending_assignments != null ? s.pending_assignments : 0) : "…", "Pending", "/student/assignments", "b"],
-      ["res", "Results", d ? (r0 ? (r0.percentage ? Math.round(num(r0.percentage) * 10) / 10 + "%" : String(r0.grade)) : "—") : "…", r0 ? (r0.grade && r0.percentage ? "Grade " + r0.grade + " · latest" : "Latest exam") : "No results yet", "/student/results", "p"]
-    ];
-    cards.forEach(function (c) {
-      var b = el("button", "ov-card ov-" + c[5]); b.type = "button";
-      var top = el("div", "ov-top");
-      top.appendChild(el("span", "ov-label", c[1]));
-      var ic = el("span", "ov-ic"); ic.innerHTML = svgOf("x").replace("</svg>", OV_ICONS[c[0]] + "</svg>");
-      top.appendChild(ic);
-      b.appendChild(top);
-      b.appendChild(el("div", "ov-val", c[2]));
-      if (c[3]) b.appendChild(el("div", "ov-sub", c[3]));
-      b.addEventListener("click", function () { window.__edureoneNavigate(c[4]); });
-      grid.appendChild(b);
-    });
-    ov.appendChild(grid);
-  };
-
   /* ================= home: notice board ================= */
   var NOTICE_STEP = 5;
   // Calendar entries (events, holidays) have their own pages; the board shows notices.
@@ -594,7 +549,7 @@ export const HOME_FEES_JS = String.raw`
   };
 
   /* ================= home: social media ================= */
-  var social = { key: null, links: null, tab: null };
+  var social = { key: null, links: null, ids: {}, tab: null };
   var NETS = [
     ["facebook", "Facebook", "#1877F2", '<path fill="currentColor" stroke="none" d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.9 1.4-3.9 4v2.2H7.8v3h2.6V21z"/>'],
     ["instagram", "Instagram", "#E1306C", '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1" fill="currentColor" stroke="none"/>'],
@@ -606,26 +561,46 @@ export const HOME_FEES_JS = String.raw`
     var inst = activeInstitute();
     if (!inst || !apiBase()) return;
     if (social.key === inst) return;
-    social = { key: inst, links: null, tab: null };
-    apiFetch("/branding/app-links?institute_uuid=" + encodeURIComponent(inst), { noAuth: true }).then(function (b) {
+    social = { key: inst, links: null, ids: {}, tab: null };
+    var done = function (d, ids) {
       if (social.key !== inst) return;
-      var d = (b && b.data) || {};
-      if (!d.x && d.twitter) d.x = d.twitter;
-      social.links = d;
+      social.links = d || {}; social.ids = ids || {};
       schedule();
-    }).catch(function () { if (social.key === inst) { social.links = {}; schedule(); } });
+    };
+    // The portal's own Social Media module (admin > Social Media) first; the
+    // older app-links add-on only when the school API has no such module.
+    var addon = function () {
+      apiFetch("/branding/app-links?institute_uuid=" + encodeURIComponent(inst), { noAuth: true }).then(function (b) {
+        var d = (b && b.data) || {};
+        if (!d.x && d.twitter) d.x = d.twitter;
+        done(d, {});
+      }).catch(function () { done({}, {}); });
+    };
+    apiFetch("/social-media/links").then(function (b) {
+      var rows = listOf(b), d = {}, ids = {};
+      rows.forEach(function (r) {
+        if (!r || r.is_active === false) return;
+        var k = String(r.platform || "").toLowerCase();
+        if (k === "twitter") k = "x";
+        if (!k || d[k]) return;
+        d[k] = r.url || (k === "facebook" && r.platform_id ? "https://www.facebook.com/" + r.platform_id : "");
+        if (r.platform_id) ids[k] = String(r.platform_id).trim();
+      });
+      if (rows.length) done(d, ids); else addon();
+    }).catch(addon);
   };
   var handleOf = function (url) {
     try { return new URL(url).pathname.split("/").filter(Boolean)[0] || ""; } catch (e) { return ""; }
   };
   // What goes inside the widget for each network (each scrolls inside itself).
-  var feedFrame = function (net, url, width) {
+  var feedFrame = function (net, url, width, id) {
     var h = 520, src = null;
-    if (net === "facebook") src = "https://www.facebook.com/plugins/page.php?href=" + encodeURIComponent(url) + "&tabs=timeline&width=" + Math.min(500, Math.max(180, width)) + "&height=" + h + "&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false";
-    else if (net === "instagram" && handleOf(url)) src = "https://www.instagram.com/" + encodeURIComponent(handleOf(url)) + "/embed/";
-    else if (net === "x" && handleOf(url)) src = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" + encodeURIComponent(handleOf(url)) + "?dnt=true&showHeader=true&showReplies=false";
+    var handle = (id && id.replace(/^@/, "")) || handleOf(url);
+    if (net === "facebook") src = "https://www.facebook.com/plugins/page.php?href=" + encodeURIComponent(id ? "https://www.facebook.com/" + id : url) + "&tabs=timeline&width=" + Math.min(500, Math.max(180, width)) + "&height=" + h + "&small_header=true&adapt_container_width=true&hide_cover=false&show_facepile=false";
+    else if (net === "instagram" && handle) src = "https://www.instagram.com/" + encodeURIComponent(handle) + "/embed/";
+    else if (net === "x" && handle) src = "https://syndication.twitter.com/srv/timeline-profile/screen-name/" + encodeURIComponent(handle) + "?dnt=true&showHeader=true&showReplies=false";
     else if (net === "youtube") {
-      var m = /[?&]list=([A-Za-z0-9_-]+)/.exec(url) || /\/channel\/(UC[A-Za-z0-9_-]+)/.exec(url);
+      var m = (id && /^(UC|PL|UU)[A-Za-z0-9_-]+$/.test(id) && [0, id]) || /[?&]list=([A-Za-z0-9_-]+)/.exec(url) || /\/channel\/(UC[A-Za-z0-9_-]+)/.exec(url);
       if (m) src = "https://www.youtube-nocookie.com/embed/videoseries?list=" + encodeURIComponent(m[1].indexOf("UC") === 0 ? "UU" + m[1].slice(2) : m[1]);
     }
     if (!src) return null;
@@ -639,7 +614,7 @@ export const HOME_FEES_JS = String.raw`
   var buildSocial = function () {
     var sec = el("section", "eh-sec eh-social");
     var head = el("div", "eh-sechead");
-    head.appendChild(el("h3", "eh-title", "School Updates"));
+    head.appendChild(el("h3", "eh-title", "Social Media"));
     sec.appendChild(head);
     sec.__tabs = el("div", "so-tabs");
     sec.__feed = el("div", "so-feed");
@@ -653,7 +628,7 @@ export const HOME_FEES_JS = String.raw`
     var ok = function (n) { return /^https:\/\//i.test(String(links[n[0]] || "")); };
     var nets = NETS.filter(ok), extra = LINKS_ONLY.filter(ok);
     if (nets.length && !nets.some(function (n) { return n[0] === social.tab; })) social.tab = nets[0][0];
-    var sig = social.key + ":" + social.tab + ":" + nets.concat(extra).map(function (n) { return links[n[0]]; }).join("|");
+    var sig = social.key + ":" + social.tab + ":" + nets.concat(extra).map(function (n) { return links[n[0]] + "#" + (social.ids[n[0]] || ""); }).join("|");
     if (sec.getAttribute("data-sig") === sig) return;
     sec.setAttribute("data-sig", sig);
     sec.classList.toggle("edureone-hidden", !nets.length && !extra.length);
@@ -671,7 +646,7 @@ export const HOME_FEES_JS = String.raw`
     var cur = nets.filter(function (n) { return n[0] === social.tab; })[0];
     if (cur) {
       var url = String(links[cur[0]]);
-      var frame = feedFrame(cur[0], url, (sec.clientWidth || 340) - 24);
+      var frame = feedFrame(cur[0], url, (sec.clientWidth || 340) - 24, social.ids[cur[0]]);
       if (frame) feed.appendChild(frame);
       else feed.appendChild(el("div", "eh-empty", "Latest " + cur[1] + " posts open in the " + cur[1] + " app."));
       var open = el("button", "so-open", "Open on " + cur[1]); open.type = "button";
@@ -694,12 +669,12 @@ export const HOME_FEES_JS = String.raw`
     if (!box) return;
     hidePortalHeader();
     greeting(box);
-    overview(box);
+    // Order (Dev, 14 Dec): groups, Event Gallery, Notice Board, School Calendar, Social Media.
     var extra = box.querySelector(".eh-extra");
     if (!extra) {
       extra = el("div", "eh-extra");
       extra.__n = buildNotices(); extra.__g = buildGallery(); extra.__c = buildCalendar(); extra.__s = buildSocial();
-      [extra.__n, extra.__g, extra.__c, extra.__s].forEach(function (x) { extra.appendChild(x); });
+      [extra.__g, extra.__n, extra.__c, extra.__s].forEach(function (x) { extra.appendChild(x); });
       box.appendChild(extra);
     }
     paintNotices(extra.__n);
@@ -1153,7 +1128,7 @@ export const HOME_FEES_CSS =
   '.eg-name{margin-top:6px;font-size:13px;font-weight:650;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}' +
   '.eg-meta{font-size:11.5px;color:var(--muted-foreground);margin-top:1px}' +
   '.eg-view{position:fixed;inset:0;z-index:2147483000;background:#05070d;display:flex;flex-direction:column;color:#fff}' +
-  '.eg-vhead{display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px}' +
+  '.eg-vhead{display:flex;align-items:center;gap:12px;padding:calc(var(--eapp-top,0px) + 10px) 14px 10px}' +
   '.eg-vtext{flex:1 1 auto;min-width:0}.eg-vtitle{font-size:16px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.eg-vcount{font-size:12.5px;opacity:.7;margin-top:1px}' +
   '.eg-x{width:38px;height:38px;border-radius:19px;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:24px;line-height:38px;flex:0 0 auto}' +
   '.eg-track{flex:1 1 auto;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none}' +
@@ -1199,7 +1174,7 @@ export const HOME_FEES_CSS =
   '.so-chip{height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--border);background:var(--background);color:var(--primary);font-size:13px;font-weight:600;font-family:inherit}' +
   // Syllabus screen
   '.sy-view{position:fixed;inset:0;z-index:2147482500;background:var(--background);color:var(--foreground);display:flex;flex-direction:column}' +
-  '.sy-head{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 10px;border-bottom:1px solid var(--border);background:color-mix(in oklch,var(--background) 85%,transparent)}' +
+  '.sy-head{display:flex;align-items:center;gap:10px;padding:calc(var(--eapp-top,0px) + 8px) 12px 10px;border-bottom:1px solid var(--border);background:color-mix(in oklch,var(--background) 85%,transparent)}' +
   '.sy-back{width:38px;height:38px;border-radius:19px;border:0;background:var(--muted);color:var(--foreground);font-size:26px;line-height:34px;flex:0 0 auto}' +
   '.sy-title{font-size:19px;font-weight:700}.sy-sub{font-size:12.5px;color:var(--muted-foreground)}' +
   '.sy-body{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 14px calc(env(safe-area-inset-bottom) + 24px);display:flex;flex-direction:column;gap:10px}' +
