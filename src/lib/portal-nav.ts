@@ -8,19 +8,25 @@ export const TABS: { key: string; title: string; icon: IconName; path: string }[
   { key: 'notices', title: 'Notices', icon: 'megaphone-outline', path: '/student/notices' },
 ];
 
-/** Everything else, listed on the native More screen. */
-export const MORE_LINKS: { title: string; icon: IconName; path: string }[] = [
-  { title: 'Assignments', icon: 'document-text-outline', path: '/student/assignments' },
-  { title: 'Timetable', icon: 'time-outline', path: '/student/timetable' },
-  { title: 'Exams', icon: 'school-outline', path: '/student/exams' },
-  { title: 'Results', icon: 'ribbon-outline', path: '/student/results' },
-  { title: 'Academic calendar', icon: 'calendar-number-outline', path: '/student/calendar' },
-  { title: 'Study materials', icon: 'library-outline', path: '/student/materials' },
-  { title: 'Library', icon: 'book-outline', path: '/student/library' },
-  { title: 'Transport', icon: 'bus-outline', path: '/student/transport' },
-  { title: 'Gate pass', icon: 'shield-checkmark-outline', path: '/student/gate-pass' },
-  { title: 'Wallet', icon: 'card-outline', path: '/student/wallet' },
-  { title: 'Gallery', icon: 'images-outline', path: '/student/gallery' },
+/**
+ * Every student module, shown as cards on the native More screen. Names are
+ * the portal's own menu names, so the app and the website say the same thing.
+ */
+export const MORE_LINKS: { title: string; icon: IconName; path: string; tint: string }[] = [
+  { title: 'My Profile', icon: 'person-outline', path: '/profile', tint: '#2563EB' },
+  { title: 'My Attendance', icon: 'checkmark-done-outline', path: '/student/attendance', tint: '#16A34A' },
+  { title: 'My Timetable', icon: 'time-outline', path: '/student/timetable', tint: '#0891B2' },
+  { title: 'Assignments', icon: 'document-text-outline', path: '/student/assignments', tint: '#7C3AED' },
+  { title: 'Exams & Results', icon: 'ribbon-outline', path: '/student/exams', tint: '#DB2777' },
+  { title: 'Study Materials', icon: 'library-outline', path: '/student/materials', tint: '#0D9488' },
+  { title: 'Notices & Calendar', icon: 'megaphone-outline', path: '/student/notices', tint: '#EA580C' },
+  { title: 'Holiday Calendar & Events', icon: 'calendar-number-outline', path: '/student/calendar', tint: '#DC2626' },
+  { title: 'Fees', icon: 'wallet-outline', path: '/student/fees', tint: '#CA8A04' },
+  { title: 'Library', icon: 'book-outline', path: '/student/library', tint: '#4F46E5' },
+  { title: 'Gate Pass', icon: 'shield-checkmark-outline', path: '/student/gate-pass', tint: '#475569' },
+  { title: 'Bus Routes', icon: 'bus-outline', path: '/student/transport', tint: '#F59E0B' },
+  { title: 'Gallery', icon: 'images-outline', path: '/student/gallery', tint: '#E11D48' },
+  { title: 'Wallet', icon: 'card-outline', path: '/student/wallet', tint: '#059669' },
 ];
 
 export const START_SIGNED_IN = '/';

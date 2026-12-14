@@ -10,7 +10,7 @@ import * as Print from 'expo-print';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -49,6 +49,25 @@ async function saveBase64(name: string, mime: string, base64: string) {
   file.write(base64, { encoding: 'base64' });
   await openLocalFile(file.uri, mime);
 }
+
+/** Saves a file for the in-app viewer and returns its local address. */
+function saveForViewing(name: string, base64: string) {
+  const file = new File(downloadsDir(), safeName(name));
+  if (file.exists) file.delete();
+  file.create();
+  file.write(base64, { encoding: 'base64' });
+  return file.uri;
+}
+
+/** Sites whose pages belong in their own apps (links tapped inside the school's social feed). */
+const SOCIAL_HOSTS = /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|x\.com|twitter\.com|t\.co|youtube\.com|youtu\.be|threads\.net|whatsapp\.com|wa\.me)$/i;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+};
 
 async function saveFromUrl(url: string, name: string, token?: string | null) {
   const headers: Record<string, string> = {};
@@ -112,6 +131,7 @@ function Portal({ place }: { place: Place }) {
   const [offline, setOffline] = useState(false);
   const canBackRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<{ uri: string; name: string; mime: string } | null>(null);
   const [progress, setProgress] = useState(0);
   const [keyboard, setKeyboard] = useState(0);
   const [firstPath] = useState(() => shell.takePendingPath());
@@ -227,6 +247,17 @@ function Portal({ place }: { place: Place }) {
           setDark(msg.dark);
           setPageBg(msg.bg && /^rgb\(\d+,\d+,\d+\)$/.test(msg.bg) ? msg.bg : null);
           break;
+        case 'view':
+          // A receipt to look at: iPhone shows it in the app's viewer, Android
+          // in the system print preview (which can also save it as PDF).
+          try {
+            const uri = saveForViewing(msg.name, msg.base64);
+            if (Platform.OS === 'ios') setViewer({ uri, name: msg.name, mime: msg.mime });
+            else await Print.printAsync({ uri });
+          } catch {
+            await saveBase64(msg.name, msg.mime, msg.base64).catch(() => null);
+          }
+          break;
         case 'download':
         case 'downloadUrl':
           setBusy(true);
@@ -250,6 +281,12 @@ function Portal({ place }: { place: Place }) {
     // it as a file instead, so the portal stays and there is a way back.
     if (/^(blob:|data:)/i.test(url) && req.isTopFrame !== false) {
       web.current?.injectJavaScript(`window.__edureoneSendBlob && window.__edureoneSendBlob(${JSON.stringify(url)}); true;`);
+      return false;
+    }
+    // A post or profile opened from the school's social feed: open it in the
+    // Facebook / Instagram / X app (or browser), never in place of the portal.
+    if (req.isTopFrame !== false && /^https?:/i.test(url) && SOCIAL_HOSTS.test(hostOf(url))) {
+      Linking.openURL(url).catch(() => null);
       return false;
     }
     if (/^(https?:|about:|blob:|data:|javascript:)/i.test(url)) return true;
@@ -439,6 +476,29 @@ function Portal({ place }: { place: Place }) {
           <Text style={[styles.body, { marginTop: 8 }]}>Preparing file…</Text>
         </View>
       ) : null}
+
+      <Modal visible={!!viewer} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewer(null)}>
+        {viewer ? (
+          <View style={{ flex: 1, backgroundColor: '#fff' }}>
+            <View style={styles.viewerBar}>
+              <Pressable onPress={() => setViewer(null)} hitSlop={10} accessibilityRole="button">
+                <Text style={styles.viewerBtn}>Done</Text>
+              </Pressable>
+              <Text style={styles.viewerTitle} numberOfLines={1}>{viewer.name.replace(/\.pdf$/i, '')}</Text>
+              <Pressable onPress={() => { openLocalFile(viewer.uri, viewer.mime).catch(() => null); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Share or save">
+                <Ionicons name="share-outline" size={22} color={colors.primary} />
+              </Pressable>
+            </View>
+            <WebView
+              source={{ uri: viewer.uri }}
+              originWhitelist={['file://*']}
+              allowingReadAccessToURL={viewer.uri}
+              allowFileAccess
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : null}
+      </Modal>
     </View>
   );
 }
@@ -475,6 +535,17 @@ function TabButton({
 }
 
 const styles = StyleSheet.create({
+  viewerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
+  },
+  viewerBtn: { color: colors.primary, fontSize: 17, fontWeight: '600' },
+  viewerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: '#0F172A' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#fff', gap: 8 },
   title: { fontSize: 18, fontWeight: '700', color: colors.text, textAlign: 'center', marginTop: 8 },
   body: { fontSize: 14, color: colors.muted, textAlign: 'center' },

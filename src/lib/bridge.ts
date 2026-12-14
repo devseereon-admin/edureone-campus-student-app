@@ -29,6 +29,7 @@ export type BridgeMessage =
   | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
   | { type: 'download'; name: string; mime: string; base64: string }
+  | { type: 'view'; name: string; mime: string; base64: string }
   | { type: 'downloadUrl'; url: string; name: string; token?: string | null }
   | { type: 'external'; url: string }
   | { type: 'overlay'; open: boolean }
@@ -169,6 +170,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".eh-a .eh-ic{background:color-mix(in oklch,#2563eb 14%,transparent);color:#2563eb}.eh-b .eh-ic{background:color-mix(in oklch,#ea580c 14%,transparent);color:#ea580c}" +
     "html.dark .eh-a .eh-ic{color:#93c5fd}html.dark .eh-b .eh-ic{color:#fdba74}" +
     ".eh-label{font-size:12px;font-weight:600;line-height:1.25;text-align:center}" +
+    "html.eh-on #edureone-home~*{display:none!important}" +
     ".eh-heading{margin:22px 0 10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}" +
     // Swipe-back arrow at the left edge (iPhone).
     ".edureone-back{position:fixed;left:-30px;width:44px;height:44px;border-radius:22px;z-index:2147483001;display:flex;align-items:center;justify-content:center;" +
@@ -285,6 +287,18 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var textOf = function (n) { return ((n && n.textContent) || "").replace(/\\s+/g, " ").trim(); };
 
+  // The branch without the school's name in front ("Mothers Public School Unit - 1" -> "Unit - 1").
+  var alnum = function (t) { return String(t || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
+  var branchShort = function (school) {
+    var branch = String(brand.branch || "").trim(), key = alnum(school || brand.name);
+    if (branch && key && alnum(branch).indexOf(key) === 0) {
+      var seen = 0, i = 0;
+      for (; i < branch.length && seen < key.length; i++) if (/[A-Za-z0-9]/.test(branch[i])) seen++;
+      branch = branch.slice(i).replace(/^[^A-Za-z0-9]+/, "").trim();
+    }
+    return branch && alnum(branch) !== key ? branch : "";
+  };
+
   /* ---- top bar: the school's logo and name ---- */
   var LOGO_KEY = "edureone.app.logo";
   var initials = function (s) {
@@ -327,10 +341,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     nm.className = "eb-name";
     nm.textContent = name;
     txt.appendChild(nm);
-    if (brand.branch) {
+    if (branchShort(name)) {
       var sub = document.createElement("span");
       sub.className = "eb-sub";
-      sub.textContent = brand.branch;
+      sub.textContent = branchShort(name);
       txt.appendChild(sub);
     }
     el.appendChild(mark);
@@ -872,14 +886,15 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/><circle cx="17" cy="17" r="0.5"/>',
     wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
   };
+  // Names as in the portal's own menu.
   var GROUPS = [
-    { key: "academic", title: "Academic", sub: "Profile, homework, timetable, syllabus", icon: "book", tone: "a", items: [
-      ["Student Profile", "/profile", "user"], ["Homework", "/student/assignments", "clip"],
-      ["Timetable", "/student/timetable", "clock"], ["Syllabus", "/student/materials", "file"],
-      ["Academic Updates", "/student/notices", "mega"]] },
-    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, fees, circulars", icon: "star", tone: "b", items: [
-      ["Attendance", "/student/attendance", "check"], ["Holiday List", "/student/calendar", "sun"],
-      ["Fees", "/student/fees", "rupee"], ["Circulars", "/student/notices", "doc"]] }
+    { key: "academic", title: "Academic", sub: "Profile, assignments, timetable, study materials, results", icon: "book", tone: "a", items: [
+      ["My Profile", "/profile", "user"], ["Assignments", "/student/assignments", "clip"],
+      ["My Timetable", "/student/timetable", "clock"], ["Study Materials", "/student/materials", "file"],
+      ["Exams & Results", "/student/exams", "award"]] },
+    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, fees, notices", icon: "star", tone: "b", items: [
+      ["My Attendance", "/student/attendance", "check"], ["Holiday Calendar & Events", "/student/calendar", "sun"],
+      ["Fees", "/student/fees", "rupee"], ["Notices & Calendar", "/student/notices", "mega"]] }
   ];
   var svgOf = function (name) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + "</svg>";
@@ -920,19 +935,23 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     });
     box.appendChild(row);
     box.appendChild(panel);
-    box.appendChild(el("div", "eh-heading", "Overview"));
     paint();
     return box;
   };
+  // The app draws the whole student home (see bridge-home.ts): its box goes
+  // right after the portal's page header, and the portal's own cards below it
+  // are hidden (html.eh-on).
   var homeSections = function () {
-    if (location.pathname.indexOf("/student/dashboard") !== 0) return;
-    var icon = q("main .flex.justify-between>div.rounded-lg.justify-center:last-child");
-    var grid = icon && icon.closest(".grid");
-    if (!grid || !grid.parentNode) return;
+    var on = location.pathname.indexOf("/student/dashboard") === 0;
+    var h1 = on && q("main h1");
+    var head = h1 && h1.parentElement && h1.parentElement.parentElement;
+    if (!head || head.tagName === "MAIN" || !head.parentNode) { document.documentElement.classList.remove("eh-on"); return; }
     var box = document.getElementById("edureone-home");
-    if (box && box.nextElementSibling === grid) return;
-    if (box) box.remove();
-    grid.parentNode.insertBefore(box || buildHome(), grid);
+    if (!box || box.previousElementSibling !== head) {
+      if (box) box.remove();
+      head.parentNode.insertBefore(box || buildHome(), head.nextSibling);
+    }
+    document.documentElement.classList.add("eh-on");
   };
 
 ${HOME_FEES_JS}
