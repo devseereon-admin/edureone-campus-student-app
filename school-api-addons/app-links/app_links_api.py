@@ -1,4 +1,4 @@
-"""School social links for the Edureone Campus apps (Facebook, Instagram, YouTube, website).
+"""School social links for the Edureone Campus apps (Facebook, Instagram, X, YouTube, website).
 
 Drop this file into   app/api/v1/endpoints/app_links_api.py
 and register it in main.py (see INSTALL.md):
@@ -38,11 +38,12 @@ from app.database.database import get_db
 router = APIRouter(prefix="/branding/app-links", tags=["App social links"])
 
 ALL_BRANCHES = "*"
-FIELDS = ("facebook", "instagram", "youtube", "website")
+FIELDS = ("facebook", "instagram", "x", "youtube", "website")
 # Which sites each button may point to (the website button takes any site).
 HOSTS = {
     "facebook": ("facebook.com", "fb.com", "fb.me"),
     "instagram": ("instagram.com", "instagr.am"),
+    "x": ("x.com", "twitter.com"),
     "youtube": ("youtube.com", "youtu.be"),
 }
 SUPER_ROLES = {"SUPER_ADMIN", "SUPERADMIN", "SUPER ADMIN"}
@@ -54,6 +55,7 @@ CREATE TABLE IF NOT EXISTS app_social_links (
   scope_key     VARCHAR(64)  NOT NULL PRIMARY KEY,
   facebook_url  VARCHAR(500) NULL,
   instagram_url VARCHAR(500) NULL,
+  x_url         VARCHAR(500) NULL,
   youtube_url   VARCHAR(500) NULL,
   website_url   VARCHAR(500) NULL,
   updated_by    BIGINT       NULL,
@@ -68,13 +70,16 @@ def _ensure_table(db: Session) -> None:
     if _table_ready:
         return
     db.execute(text(_CREATE))
+    # Tables made by the first version of this add-on have no X column yet.
+    if not db.execute(text("SHOW COLUMNS FROM app_social_links LIKE 'x_url'")).first():
+        db.execute(text("ALTER TABLE app_social_links ADD COLUMN x_url VARCHAR(500) NULL AFTER instagram_url"))
     db.commit()
     _table_ready = True
 
 
 def _row(db: Session, key: str) -> Optional[dict]:
     r = db.execute(
-        text("SELECT facebook_url, instagram_url, youtube_url, website_url, updated_at FROM app_social_links WHERE scope_key = :k"),
+        text("SELECT facebook_url, instagram_url, x_url, youtube_url, website_url, updated_at FROM app_social_links WHERE scope_key = :k"),
         {"k": key},
     ).mappings().first()
     return dict(r) if r else None
@@ -128,6 +133,7 @@ def _member_of(db: Session, user, institute_uuid: str) -> bool:
 class LinksIn(BaseModel):
     facebook: Optional[str] = Field(None, max_length=500)
     instagram: Optional[str] = Field(None, max_length=500)
+    x: Optional[str] = Field(None, max_length=500)
     youtube: Optional[str] = Field(None, max_length=500)
     website: Optional[str] = Field(None, max_length=500)
     # Super Admin only: save as the links of every branch (branches without their own links).
@@ -186,9 +192,9 @@ def save_links(
     else:
         db.execute(
             text(
-                "INSERT INTO app_social_links (scope_key, facebook_url, instagram_url, youtube_url, website_url, updated_by, updated_at) "
-                "VALUES (:k, :facebook, :instagram, :youtube, :website, :by, :at) "
-                "ON DUPLICATE KEY UPDATE facebook_url = VALUES(facebook_url), instagram_url = VALUES(instagram_url), "
+                "INSERT INTO app_social_links (scope_key, facebook_url, instagram_url, x_url, youtube_url, website_url, updated_by, updated_at) "
+                "VALUES (:k, :facebook, :instagram, :x, :youtube, :website, :by, :at) "
+                "ON DUPLICATE KEY UPDATE facebook_url = VALUES(facebook_url), instagram_url = VALUES(instagram_url), x_url = VALUES(x_url), "
                 "youtube_url = VALUES(youtube_url), website_url = VALUES(website_url), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)"
             ),
             params,

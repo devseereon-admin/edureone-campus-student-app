@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS app_social_links (
   scope_key     VARCHAR(64)  NOT NULL PRIMARY KEY,
   facebook_url  VARCHAR(500) NULL,
   instagram_url VARCHAR(500) NULL,
+  x_url         VARCHAR(500) NULL,
   youtube_url   VARCHAR(500) NULL,
   website_url   VARCHAR(500) NULL,
   updated_by    BIGINT       NULL,
