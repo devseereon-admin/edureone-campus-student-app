@@ -132,7 +132,24 @@ export const HOME_FEES_JS = String.raw`
     return d ? d.toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : (v ? String(v) : "Other fees");
   };
   var pick = function (o, keys) { for (var i = 0; i < keys.length; i++) if (o && o[keys[i]] != null && o[keys[i]] !== "") return o[keys[i]]; return null; };
-  var activeInstitute = function () { try { return localStorage.getItem("active_institute_uuid") || ""; } catch (e) { return ""; } };
+  // The branch (institute) the portal is showing. Staff and parent logins keep
+  // it in active_institute_uuid; the student mobile + OTP login only keeps it
+  // in the portal's stores and request headers, so look there too.
+  var activeInstitute = function () {
+    var read = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    var json = function (k) { try { return JSON.parse(read(k) || "null"); } catch (e) { return null; } };
+    var st = function (o) { return (o && o.state) || {}; };
+    var u = json("user") || json("edureone.auth.user") || {};
+    var c = [
+      read("active_institute_uuid"),
+      api.headers && api.headers["x-institute-uuid"],
+      st(json("institute-storage")).activeInstituteId, st(json("institute-storage")).activeInstitute && st(json("institute-storage")).activeInstitute.institute_uuid,
+      st(json("auth-storage")).instituteUUID,
+      u.institute_uuid, u.selected_institute_uuid
+    ];
+    for (var i = 0; i < c.length; i++) if (c[i] && typeof c[i] === "string") return c[i];
+    return "";
+  };
   var toast = function (msg) {
     var t = el("div", "eh-toast", msg);
     document.body.appendChild(t);
@@ -591,8 +608,9 @@ export const HOME_FEES_JS = String.raw`
   };
   var SOCIAL_CACHE = "edureone.app.social.";
   var loadSocial = function () {
-    var inst = activeInstitute();
-    if (!inst || !apiBase()) return;
+    // Not tied to knowing the branch: the API answers for the signed-in one.
+    var inst = activeInstitute() || "current";
+    if (!apiBase()) return;
     // The portal's own Social Media page loaded these: use its answer.
     var seen = api.data.social;
     if (seen && seen.body && (!social.at || seen.at > social.at)) {
@@ -627,6 +645,7 @@ export const HOME_FEES_JS = String.raw`
     // The portal's own Social Media module (admin > Social Media) first; the
     // older app-links add-on only when the school API has no such module.
     var addon = function () {
+      if (inst === "current") { finish({ links: {}, ids: {} }, true); return; }
       apiFetch("/branding/app-links?institute_uuid=" + encodeURIComponent(inst), { noAuth: true }).then(function (b) {
         var d = (b && b.data) || {}, rows = [];
         for (var k in d) if (d[k]) rows.push({ platform: k, url: d[k] });
