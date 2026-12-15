@@ -171,10 +171,15 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app main [class*='group-hover:opacity-100'],html.in-edureone-app main [class*='group-hover:flex'],html.in-edureone-app main [class*='group-hover:visible']{opacity:1!important;visibility:visible!important}" +
     "html.in-edureone-app main .hidden[class*='group-hover:flex']{display:flex!important}" +
     // Tabs that would need two lines become one "choose" button with a list.
-    ".tsel{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:8px 14px;margin:2px 0 10px;border-radius:12px;" +
-      "border:1px solid var(--border);background:var(--card);color:var(--foreground);font:inherit;font-size:15px;font-weight:600;text-align:left}" +
-    ".tsel small{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-foreground)}" +
-    ".tsel svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}" +
+    // Stays in sight under the top bar while the page scrolls, so the person always sees which part is open.
+    ".tsel{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:8px 10px 8px 14px;margin:4px 0 12px;border-radius:14px;" +
+      "position:sticky;top:calc(3.5rem + var(--eapp-top,0px) + 8px);z-index:15;" +
+      "border:1.5px solid color-mix(in oklch,var(--primary) 55%,transparent);background:color-mix(in oklch,var(--primary) 9%,var(--card));" +
+      "box-shadow:0 6px 18px -8px color-mix(in oklch,var(--primary) 45%,transparent);color:var(--foreground);font:inherit;font-size:16px;font-weight:700;text-align:left}" +
+    ".tsel small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--primary)}" +
+    ".tsel svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}" +
+    ".tsel::after{content:'Switch';order:2;flex:0 0 auto;font-size:12px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--primary);color:var(--primary-foreground)}" +
+    ".tsel>svg{order:3;display:none}" +
     ".edureone-sheet .es-list{display:flex;flex-direction:column;gap:6px}" +
     ".edureone-sheet .es-list button{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--border);" +
       "background:var(--background);color:var(--foreground);font:inherit;font-size:15px;font-weight:600;text-align:left}" +
@@ -184,7 +189,16 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       "background:color-mix(in oklch,var(--background) 92%,transparent);color:var(--foreground);font-size:15px;font-weight:600}" +
     ".edureone-busy i{width:34px;height:34px;border-radius:50%;border:3px solid var(--border);border-top-color:var(--primary);animation:edureone-spin .8s linear infinite}" +
     "@keyframes edureone-spin{to{transform:rotate(360deg)}}" +
-    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show{display:flex!important;min-width:0!important;max-width:44vw;flex:0 1 auto}" +
+    // The portal's institute picker (super admin, no branch chosen in the app):
+    // it takes the logo's place and its name is cut with "..." so it never runs
+    // into the academic year pill.
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show{display:flex!important;min-width:0!important;max-width:none!important;flex:1 1 auto!important;" +
+      "height:2.25rem!important;padding:0 .625rem!important;gap:6px!important;overflow:hidden!important;font-size:12.5px!important;text-transform:none!important;border-radius:10px!important}" +
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show>span{min-width:0;overflow:hidden!important;text-overflow:ellipsis;white-space:nowrap!important;display:block!important;text-transform:none!important}" +
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show>svg{flex:0 0 auto}" +
+    "html.eapp-picker.in-edureone-app #edureone-brand{display:none!important}" +
+    "html.in-edureone-app .app-topbar>.ml-auto{flex-wrap:nowrap!important}" +
+    "html.eapp-picker.in-edureone-app .app-topbar>.ml-auto{flex:1 1 auto!important;min-width:0!important;justify-content:flex-end}" +
     ".edureone-note{position:fixed;left:12px;right:12px;bottom:calc(var(--edureone-tabbar,0px) + 12px);z-index:2147483001;padding:12px 14px;border-radius:14px;" +
       "background:var(--foreground);color:var(--background);font-size:13.5px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.25)}" +
     // Staff app: the "Student login" link stays on the website and student app.
@@ -413,12 +427,30 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var textOf = function (n) { return ((n && n.textContent) || "").replace(/\\s+/g, " ").trim(); };
   // A table cell made of separate parts ("WITHDRAWN" + "on 29 Nov") keeps a space between them.
+  var ownText = function (n) {
+    var own = "";
+    for (var i = 0; i < n.childNodes.length; i++) if (n.childNodes[i].nodeType === 3) own += n.childNodes[i].textContent;
+    return own.trim();
+  };
+  // Goes down through single wrappers (<div><div class=flex>chips</div></div>).
+  var inner = function (n) {
+    while (n && n.children.length === 1 && !ownText(n) && n.children[0].tagName !== "BUTTON") n = n.children[0];
+    return n;
+  };
+  // Chips ("Accounts Coordinator", "MPS Coordinator") are joined with commas,
+  // stacked lines (one per school) with line breaks, other parts with a space.
+  var cellInfo = function (n) {
+    n = inner(n);
+    var kids = Array.prototype.filter.call(n.children, function (k) { return textOf(k); });
+    if (kids.length < 2 || ownText(n)) return { kind: "text", parts: [textOf(n)] };
+    var chips = kids.every(function (k) { return /rounded|badge|border/.test(String(k.className)) && k.tagName === "SPAN"; }) || /flex-wrap/.test(String(n.className));
+    var stacked = /flex-col|space-y|grid/.test(String(n.className)) || kids.every(function (k) { return /^(DIV|P|LI)$/.test(k.tagName); });
+    return { kind: chips ? "chips" : stacked ? "lines" : "text", parts: kids.map(textOf) };
+  };
   var cellText = function (n) {
     if (!n) return "";
-    var kids = n.children, own = "";
-    for (var i = 0; i < n.childNodes.length; i++) if (n.childNodes[i].nodeType === 3) own += n.childNodes[i].textContent;
-    if (kids.length < 2 || own.trim()) return textOf(n);
-    return Array.prototype.map.call(kids, textOf).filter(Boolean).join(" ");
+    var c = cellInfo(n);
+    return c.parts.join(c.kind === "chips" ? ", " : c.kind === "lines" ? "\\n" : " ");
   };
 
   /* ---- top bar: the school's logo and name ---- */
@@ -832,6 +864,56 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var MONEY = /^(₹|rs\\.?|inr)\\s?[\\d,.]+\\s*(l|cr|k)?$|^-?[\\d,]+\\.\\d\\d$/i;
   var STATUS_WORD = /^(paid|pending|partial|overdue|due|unpaid|active|inactive|waived|cancelled|present|absent|approved|rejected)$/i;
+  // The website opens a row's details as an extra row under it. On the phone
+  // they come up as a popup; closing it closes the row on the website too.
+  var detailSheet = function (row, cell, heads) {
+    var key = textOf(row).slice(0, 80);
+    if (cell.__etShown === key) return;
+    cell.__etShown = key;
+    closeSheet();
+    var wrap = el("div", "edureone-sheet es-detail");
+    var panel = el("div", "es-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.appendChild(el("div", "es-grab"));
+    var head = el("div", "es-head");
+    var ttl = el("div", "es-ttl");
+    var tIn = null;
+    for (var i = 0; i < row.cells.length && !tIn; i++) {
+      var c = inner(row.cells[i]);
+      if (c && textOf(c).length > 3 && !c.querySelector("button") && c.tagName !== "BUTTON") tIn = c;
+    }
+    var tk = tIn ? Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }) : [];
+    ttl.appendChild(el("b", "", textOf(tk[0] || tIn) || "Details"));
+    if (tk[1]) ttl.appendChild(el("small", "", textOf(tk[1])));
+    head.appendChild(ttl);
+    var x = el("button", "es-x", "\u00d7"); x.type = "button"; x.setAttribute("aria-label", "Close");
+    head.appendChild(x);
+    panel.appendChild(head);
+    var body = el("div", "es-dbody");
+    Array.prototype.forEach.call(cell.children, function (n) {
+      var cl = n.cloneNode(true);
+      cl.querySelectorAll("[id]").forEach(function (k) { k.removeAttribute("id"); });
+      body.appendChild(cl);
+    });
+    panel.appendChild(body);
+    wrap.appendChild(panel);
+    var toggle = row.querySelector("button[aria-expanded=true]");
+    var shownAt = Date.now();
+    var close = function () {
+      closeSheet();
+      if (toggle && toggle.isConnected && toggle.getAttribute("aria-expanded") === "true") toggle.click();
+      cell.__etShown = "";
+    };
+    wrap.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (Date.now() - shownAt < 400) return;
+      if (e.target === wrap || e.target === x) close();
+    });
+    guardLayer(wrap);
+    document.body.appendChild(wrap);
+    schedule();
+  };
   var renderTable = function (table, host, inDialog) {
     var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), textOf);
     var rows = table.querySelectorAll("tbody tr");
@@ -874,6 +956,11 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     Array.prototype.forEach.call(rows, function (r, rowIndex) {
       var cells = r.cells;
       if (!cells || cells.length < 2) {
+        // An opened row's details ("Show what X can do") come up as a popup.
+        if (rowIndex > 0 && rows[rowIndex - 1].cells.length >= 2 && cells[0] && cells[0].children.length) {
+          detailSheet(rows[rowIndex - 1], cells[0], heads);
+          return;
+        }
         if (textOf(r)) box.appendChild(el("div", "et-empty", textOf(r)));
         return;
       }
@@ -905,12 +992,21 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       }
       used[tCol] = 1;
       // "Kabir Jena" + "MPS/2027/10238" in one cell: name as the title, number below it.
-      var tCell = cells[tCol], sub = [];
-      if (tCell && tCell.children.length >= 2 && !tCell.querySelector("button")) {
-        titles.appendChild(el("div", "et-title", textOf(tCell.children[0]) || "—"));
-        for (var k2 = 1; k2 < tCell.children.length; k2++) if (textOf(tCell.children[k2])) sub.push(textOf(tCell.children[k2]));
+      var tCell = cells[tCol], sub = [], tIn = inner(tCell), tKids = tIn ? Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }) : [];
+      // A name that is itself a button (opens the person's details) makes the whole card open it.
+      var nameBtn = tIn && tIn.tagName === "BUTTON" ? tIn : null;
+      if (nameBtn) { tIn = inner(nameBtn); tKids = Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }); }
+      if (!nameBtn && tKids.length >= 2 && tKids[0].tagName === "BUTTON" && tIn.querySelectorAll("button").length === 1) nameBtn = tKids[0];
+      if (tIn && tKids.length >= 2 && !ownText(tIn) && (!tIn.querySelector("button") || nameBtn === tKids[0])) {
+        titles.appendChild(el("div", "et-title", textOf(tKids[0]) || "—"));
+        for (var k2 = 1; k2 < tKids.length; k2++) sub.push(textOf(tKids[k2]));
       } else {
         titles.appendChild(el("div", "et-title", textOf(tCell) || "—"));
+      }
+      var titleText = textOf(tCell);
+      if (!nameBtn && tCell) tCell.querySelectorAll("button").forEach(function (b) { if (textOf(b) && titleText.indexOf(textOf(b)) === 0) nameBtn = b; });
+      if (nameBtn && !cb && !inDialog) {
+        card.addEventListener("click", function (e) { if (!e.target.closest("button")) { e.stopImmediatePropagation(); pressButton(nameBtn); } }, true);
       }
       subCols.forEach(function (i) { if (cells[i] && textOf(cells[i]) && !used[i]) { sub.push(textOf(cells[i])); used[i] = 1; } });
       if (sub.length) titles.appendChild(el("div", "et-sub", sub.join(" · ")));
@@ -938,7 +1034,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
         var cell = cells[j];
         cell.querySelectorAll("button:not([role=checkbox])").forEach(function (bt) {
           var label = textOf(bt) || bt.getAttribute("title") || bt.getAttribute("aria-label") || iconLabel(bt);
-          if (!label) return;
+          if (!label || bt === nameBtn) return;
           var b = el("button", "", label);
           b.type = "button";
           b.disabled = bt.disabled;
@@ -946,11 +1042,17 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           btns.appendChild(b);
         });
         if (used[j] || skip(j) || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
+        // A round avatar with initials ("A") says nothing on a card.
+        if (textOf(cell).length <= 3 && cell.querySelector(".rounded-full") && !heads[j]) continue;
         var lr = listRows(cell);
         if (lr) { lists.push({ head: heads[j], rows: lr }); continue; }
-        var item = el("div");
+        var item = el("div"), info = cellInfo(cell);
         item.appendChild(el("span", "", heads[j] || ""));
-        item.appendChild(el("b", "", cellText(cell)));
+        if (info.kind === "chips") {
+          var chipBox = el("b", "et-chips");
+          info.parts.forEach(function (p) { chipBox.appendChild(el("i", "et-chip", p)); });
+          item.appendChild(chipBox);
+        } else item.appendChild(el("b", "", cellText(cell)));
         if (cellText(cell).length > 22) item.className = "et-wide";
         grid.appendChild(item);
       }
@@ -1044,6 +1146,27 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       }
       renderTable(t, host, dlg);
     }
+  };
+
+  /* ---- "Quick actions" buttons: tiles with the icon above a sentence-case word ---- */
+  var quickActions = function () {
+    document.querySelectorAll("main .grid.grid-cols-2:not(.eq-acts)").forEach(function (g) {
+      var lab = g.previousElementSibling;
+      if (!lab || !/^quick actions$/i.test(textOf(lab))) return;
+      g.classList.add("eq-acts");
+      lab.classList.add("eq-acts-h");
+    });
+    document.querySelectorAll("main .eq-acts>button").forEach(function (b) {
+      for (var i = 0; i < b.childNodes.length; i++) {
+        var t = b.childNodes[i];
+        if (t.nodeType !== 3) continue;
+        var v = t.nodeValue || "";
+        if (v === v.toUpperCase() && /[A-Z]{2}/.test(v)) {
+          var w = v.toLowerCase().replace(/\\b(id|tc)\\b/g, function (m) { return m.toUpperCase(); });
+          t.nodeValue = w.charAt(0).toUpperCase() + w.slice(1);
+        }
+      }
+    });
   };
 
   /* ---- timetable: one day at a time ---- */
@@ -1427,10 +1550,14 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     var role = String(user.role_code || user.role || "").toUpperCase();
     var superAdmin = !!user.is_super_admin || role === "SUPER_ADMIN" || role === "SUPERADMIN";
     var list = document.querySelectorAll(".app-topbar button[role=combobox]");
+    var shown = false;
     for (var i = 0; i < list.length; i++) {
       if (/\\d{4}/.test(textOf(list[i]))) continue;
-      list[i].classList.toggle("edureone-show", superAdmin && (!current || current === "__all__"));
+      var on = superAdmin && (!current || current === "__all__");
+      list[i].classList.toggle("edureone-show", on);
+      shown = shown || on;
     }
+    document.documentElement.classList.toggle("eapp-picker", shown);
   };
   var ensureInstitute = function () {
     var want = brand.institute, api = brand.api;
@@ -1626,7 +1753,17 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var watch = function () {
     // While the menu is read out of sight it does not count as covering the page.
-    var overlay = !scanning && !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
+    // Only something that really covers the page counts: a small popover next to
+    // a button, or a dialog left hidden in the page, keeps the tab bar.
+    var overlay = false;
+    if (!scanning) {
+      if (q(".app-mobile-sidebar[data-state=open],.edureone-sheet,.edureone-confirm")) overlay = true;
+      else document.querySelectorAll("[role=dialog][data-state=open],[role=alertdialog][data-state=open]").forEach(function (d) {
+        if (overlay || d.closest("[data-radix-popper-content-wrapper]")) return;
+        var r = d.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && getComputedStyle(d).visibility !== "hidden") overlay = true;
+      });
+    }
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -1635,6 +1772,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     hideCards();
     timetable();
     tableCards();
+    quickActions();
     if (menuOpen() && !scanning) readMenuNow();
     markKpis();
     homeSections();

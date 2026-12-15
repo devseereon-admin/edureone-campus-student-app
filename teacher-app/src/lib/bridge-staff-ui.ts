@@ -114,13 +114,47 @@ export const STAFF_UI_CSS = [
   /* ---------- Popups (assign fee, details...) ---------- */
   // Full-width sheet-like popups with roomy padding; two-column forms stack.
   A + '[role=dialog]:not(.app-mobile-sidebar){width:calc(100vw - 16px)!important;padding:18px 16px!important;border-radius:20px!important}',
-  A + '[role=dialog]:not(.app-mobile-sidebar) .grid[class*="grid-cols-2"]:not(.et-grid),' + A + '[role=dialog]:not(.app-mobile-sidebar) .grid[class*="grid-cols-3"],' +
-    A + '[role=dialog]:not(.app-mobile-sidebar) .grid[class*="grid-cols-4"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}',
+  /* ---------- Forms in popups ---------- */
+  // Form fields one under another on a phone (two side by side squeezed the
+  // inputs and let date boxes run into their neighbour). Grids that only show
+  // read-only facts keep two columns.
+  A + '[role=dialog] .grid:has(input,textarea,select,button[role=combobox]):not(.grid-cols-12):not(.et-grid){grid-template-columns:minmax(0,1fr)!important;row-gap:14px!important}',
+  A + '[role=dialog] .grid:has(input,textarea,select,button[role=combobox]):not(.grid-cols-12):not(.et-grid)>*{grid-column:auto!important}',
+  // Inputs fill their field; iPhone date / time boxes no longer keep a wide built-in size.
+  A + 'input[type=date],' + A + 'input[type=time],' + A + 'input[type=datetime-local],' + A + 'input[type=month]{-webkit-appearance:none;appearance:none;display:block;width:100%!important;min-width:0!important;max-width:100%!important;text-align:left;min-height:40px}',
+  A + '[role=dialog] input:not([type=checkbox]):not([type=radio]),' + A + '[role=dialog] select,' + A + '[role=dialog] textarea,' + A + '[role=dialog] button[role=combobox]{width:100%!important;min-width:0!important;max-width:100%!important}',
+  A + '[role=dialog] input:not([type=checkbox]):not([type=radio]),' + A + '[role=dialog] select,' + A + '[role=dialog] button[role=combobox]{min-height:40px;font-size:15px!important}',
+  // Pickers: the chosen text is cut with "..." and the arrow stays on the same line.
+  A + 'button[role=combobox]{flex-wrap:nowrap!important}',
+  A + 'button[role=combobox]>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  A + 'button[role=combobox]>svg{flex:0 0 auto}',
+  // A tick box with its sentence ("This employee is a reporting manager") grows to fit.
+  A + '[role=dialog] .h-9:has(>[role=checkbox]),' + A + 'main .h-9:has(>[role=checkbox]){height:auto!important;min-height:2.25rem;align-items:flex-start!important;padding:6px 0}',
+  A + '[role=dialog] .h-9:has(>[role=checkbox])>[role=checkbox]{margin-top:2px;flex:0 0 auto}',
+  // Labels: same size everywhere, a little space before the box.
+  A + '[role=dialog] label{line-height:1.3}',
+  // Rows of many small fields (e.g. Add Subjects / Papers: subject, paper,
+  // date, time, duration, marks, room): each row becomes a small card with
+  // two fields per line and the subject on its own line.
+  A + '[role=dialog] .grid.grid-cols-12{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important;padding:12px!important;border-radius:14px;' +
+    'background:color-mix(in oklch,var(--muted) 55%,transparent);border:1px solid color-mix(in oklch,var(--foreground) 8%,transparent)}',
+  A + '[role=dialog] .grid.grid-cols-12>*{grid-column:auto!important;min-width:0}',
+  A + '[role=dialog] .grid.grid-cols-12>.col-span-3,' + A + '[role=dialog] .grid.grid-cols-12>.col-span-4,' + A + '[role=dialog] .grid.grid-cols-12>.col-span-5,' + A + '[role=dialog] .grid.grid-cols-12>.col-span-6{grid-column:1/-1!important}',
+  A + '[role=dialog] .grid.grid-cols-12>.col-span-1.flex:last-child{grid-column:1/-1!important;padding-top:0!important;justify-content:flex-end}',
+  A + '[role=dialog] .grid.grid-cols-12>.col-span-1.flex:last-child:empty{display:none}',
+  A + '[role=dialog] .grid.grid-cols-12 label{font-size:12px!important;margin-bottom:4px;display:block}',
+  A + '[role=dialog] .max-w-xs,' + A + '[role=dialog] .w-40{max-width:none!important;width:100%!important}',
+  A + '[role=dialog] .flex.items-center.justify-between:has(>.w-40){gap:8px}',
   A + '[role=dialog]:not(.app-mobile-sidebar) .grid>*{min-width:0}',
   A + '[role=dialog]:not(.app-mobile-sidebar) .grid .space-y-1>label+*,' + A + '[role=dialog] input,' + A + '[role=dialog] button[role=combobox]{max-width:100%;min-width:0}',
   // Dialog footers: buttons share the width, the main one last.
   A + '[role=dialog]:not(.app-mobile-sidebar) [class*="sm:justify-end"]{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;gap:8px!important}',
   A + '[role=dialog]:not(.app-mobile-sidebar) [class*="sm:justify-end"]>button,' + A + '[role=dialog]:not(.app-mobile-sidebar) [class*="sm:justify-end"]>a{flex:1 1 0;min-width:120px;height:42px;margin:0!important}',
+  // Footers made of two button groups (Cancel / Back ... Save & Continue): main action on its own full-width line.
+  A + '[role=dialog] [class*="sm:justify-between"].flex-row:has(>div>button){flex-wrap:wrap!important;gap:8px!important}',
+  A + '[role=dialog] [class*="sm:justify-between"].flex-row:has(>div>button)>div{flex:1 1 100%!important;display:flex!important;gap:8px!important}',
+  A + '[role=dialog] [class*="sm:justify-between"].flex-row:has(>div>button)>div:last-child{order:-1}',
+  A + '[role=dialog] [class*="sm:justify-between"].flex-row:has(>div>button)>div>button{flex:1 1 0!important;height:44px!important;margin:0!important}',
   // Summary rows inside popups: label left, value right, on one line.
   A + '[role=dialog] .flex.justify-between>span:last-child{text-align:right;min-width:0;overflow-wrap:anywhere}',
 
@@ -129,9 +163,84 @@ export const STAFF_UI_CSS = [
   // boxes take a whole line.
   A + 'main .flex:has(>button[role=combobox])>button[role=combobox],' + A + 'main .flex:has(>button[role=combobox])>select{flex:1 1 140px!important;width:auto!important;min-width:0!important;height:40px!important;font-size:13px!important}',
   A + 'main .flex:has(>button[role=combobox])>.relative:has(>input),' + A + 'main .flex:has(>button[role=combobox])>input{flex:1 1 100%!important;width:100%!important;max-width:none!important;min-width:0!important}',
-  A + 'main .flex:has(>button[role=combobox])>.relative>input,' + A + 'main .flex:has(>button[role=combobox])>input{height:40px!important}',
+  A + 'main .flex:has(>button[role=combobox])>.relative>input,' + A + 'main .flex:has(>button[role=combobox])>input{height:40px!important;width:100%!important;max-width:none!important}',
   A + 'main .flex:has(>button[role=combobox])>button:not([role=combobox]){flex:1 1 auto!important;height:40px!important}',
   A + 'main .flex:has(>button[role=combobox]){flex-wrap:wrap!important;overflow:visible!important}',
+
+  // "Rows 10" (page size) stays one small unit: the word beside its picker.
+  A + 'main .flex.items-center:has(>span+button[role=combobox]):not(:has(>input)){flex:0 0 auto!important;flex-wrap:nowrap!important;gap:6px!important;width:auto!important}',
+  A + 'main .flex.items-center:has(>span+button[role=combobox])>button[role=combobox]{flex:0 0 76px!important;width:76px!important;height:40px!important}',
+  A + 'main .flex.items-center:has(>span+button[role=combobox])>span{white-space:nowrap;font-size:12px}',
+  A + 'main .flex.items-center:has(>span+button[role=combobox]>span:empty){display:none!important}',
+  A + 'main .flex.items-center:has(>span+button[role=combobox])>button[role=combobox]>span{display:block!important;min-width:1.4em;overflow:visible!important}',
+
+  /* ---------- Create / edit role wizard ---------- */
+  // Stepper: four equal steps in one row (icon above a short word), no arrows.
+  A + '[role=dialog] .flex.items-center.gap-2:has(>div>button.rounded-full+svg){display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px!important}',
+  A + '[role=dialog] .flex.items-center.gap-2:has(>div>button.rounded-full+svg)>div{display:block!important;min-width:0}',
+  A + '[role=dialog] .flex.items-center.gap-2:has(>div>button.rounded-full+svg)>div>svg{display:none!important}',
+  A + '[role=dialog] .flex.items-center.gap-2:has(>div>button.rounded-full+svg)>div>button{width:100%;height:100%;min-height:52px;flex-direction:column!important;justify-content:center;gap:4px!important;' +
+    'padding:6px 4px!important;border-radius:12px!important;font-size:11px!important;line-height:1.15!important;white-space:normal!important;text-align:center}',
+  A + '[role=dialog] .flex.items-center.gap-2:has(>div>button.rounded-full+svg)>div>button>svg{width:16px!important;height:16px!important}',
+  // Body: no fixed desktop heights.
+  A + '[role=dialog] .min-h-\\[420px\\]{min-height:0!important}',
+  A + '[role=dialog] .px-6{padding-left:16px!important;padding-right:16px!important}',
+  // Tabs & Permissions: modules list on top (a short scrolling list), the chosen module's tabs below.
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]{grid-template-columns:minmax(0,1fr)!important;gap:12px!important;height:auto!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]>div:first-child{height:auto!important;max-height:210px;border-radius:14px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]>div:first-child button{padding:10px 12px!important;border-radius:10px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]>div:last-child{min-height:0!important;border-radius:14px!important;overflow:hidden}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]>div:last-child>.flex.items-center.justify-between:first-child{flex-direction:column!important;align-items:stretch!important;gap:10px;background:color-mix(in oklch,var(--muted) 50%,transparent)}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\]>div:last-child>.flex.items-center.justify-between:first-child>.flex{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .ml-6.flex-wrap{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));margin-left:26px!important;gap:10px 14px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .ml-6.flex-wrap>label{font-size:13px!important;gap:6px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] label>span.text-sm{font-size:14px!important;line-height:1.3}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .divide-y>div>.flex.items-center.justify-between{display:flex!important;flex-wrap:nowrap!important;align-items:flex-start!important;gap:8px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .divide-y>div>.flex.items-center.justify-between>label{display:flex!important;flex:1 1 auto!important;min-width:0;flex-wrap:nowrap!important;align-items:flex-start!important;gap:8px!important}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .divide-y>div>.flex.items-center.justify-between>label>button{flex:0 0 auto;margin-top:2px}',
+  A + '[role=dialog] .grid.grid-cols-\\[220px_1fr\\] .divide-y>div>.flex.items-center.justify-between>:last-child:not(label){flex:0 0 auto;white-space:nowrap}',
+  // Footer: "Step 1 of 4" on its own line, the buttons below sharing the width.
+  A + '[role=dialog]:not(.app-mobile-sidebar) [class*="sm:justify-end"]>div.flex-1{flex:1 1 100%!important;text-align:center!important;order:-1}',
+  A + '[role=dialog]:not(.app-mobile-sidebar) [class*="sm:justify-end"]:has(>div.flex-1)>button{min-width:0!important}',
+
+  /* ---------- Communications ---------- */
+  // Category rows: the name, then Edit and the bin on the same line.
+  A + 'main .flex.items-center.rounded-md.border:has(>input[readonly]+button){flex-wrap:nowrap!important;padding:6px 6px 6px 4px!important;border-radius:12px!important;background:var(--card)}',
+  A + 'main .flex.items-center.rounded-md.border:has(>input[readonly]+button)>input{flex:1 1 auto!important;width:auto!important;min-width:0!important;font-size:15px!important;font-weight:600}',
+  A + 'main .flex.items-center.rounded-md.border:has(>input[readonly]+button)>button{flex:0 0 auto!important;width:auto!important;height:36px!important}',
+  // Small forms that open from a button ("Category name" + Create) show as a
+  // full-width card under the top bar instead of hanging off the button.
+  A + '[data-radix-popper-content-wrapper]:has(>[role=dialog] input:not([type=checkbox]):not([type=radio])){position:fixed!important;transform:none!important;top:calc(3.5rem + var(--eapp-top,0px) + 10px)!important;left:8px!important;right:8px!important;width:auto!important;min-width:0!important}',
+  A + '[data-radix-popper-content-wrapper]:has(>[role=dialog] input:not([type=checkbox]):not([type=radio]))>[role=dialog]{width:100%!important;max-width:none!important;padding:16px!important;border-radius:18px!important;box-shadow:0 18px 50px -12px rgba(10,14,28,.45)!important}',
+  A + '[data-radix-popper-content-wrapper]:has(>[role=dialog] input:not([type=checkbox]):not([type=radio]))>[role=dialog] input{height:44px!important;font-size:16px!important}',
+  A + '[data-radix-popper-content-wrapper]:has(>[role=dialog] input:not([type=checkbox]):not([type=radio]))>[role=dialog] button{height:44px!important}',
+
+  /* ---------- Quick actions (student page) ---------- */
+  A + 'main .eq-acts-h{font-size:12px!important;font-weight:700;letter-spacing:.05em;color:var(--foreground)!important;margin-bottom:4px}',
+  A + 'main .grid.eq-acts{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important}',
+  A + 'main .eq-acts>button{height:auto!important;min-height:66px;flex-direction:column!important;gap:6px!important;padding:10px 4px!important;border-radius:14px!important;' +
+    'font-size:12px!important;font-weight:600!important;line-height:1.2!important;white-space:normal!important;text-align:center;' +
+    'background:color-mix(in oklch,var(--primary) 5%,var(--card))!important;border-color:color-mix(in oklch,var(--primary) 18%,var(--border))!important}',
+  A + 'main .eq-acts>button>svg{width:20px!important;height:20px!important;margin:0!important;color:var(--primary)}',
+
+  /* ---------- Row details popup ("Show what X can do") ---------- */
+  '.es-detail .es-head{align-items:flex-start}',
+  '.es-detail .es-ttl{min-width:0}',
+  '.es-detail .es-ttl b{display:block;font-size:18px;font-weight:700;line-height:1.25;color:var(--foreground)}',
+  '.es-detail .es-ttl small{display:block;margin-top:2px;font-size:13px;color:var(--muted-foreground);overflow-wrap:anywhere}',
+  '.es-detail .es-dbody{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.45}',
+  '.es-detail .es-dbody .grid{display:flex!important;flex-direction:column!important;gap:10px!important}',
+  '.es-detail .es-dbody .rounded-lg{border:1px solid var(--border);border-radius:14px;padding:12px 14px;background:var(--background)}',
+  '.es-detail .es-dbody .rounded-lg>.flex:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:10px}',
+  '.es-detail .es-dbody .rounded-lg>.flex:first-child>span:first-child{font-size:15px;font-weight:700}',
+  '.es-detail .es-dbody .rounded-lg>.flex:first-child>span:last-child{flex:0 0 auto;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:color-mix(in oklch,var(--primary) 10%,transparent);color:var(--primary)}',
+  '.es-detail .es-dbody ul{list-style:none;margin:8px 0 0;padding:0}',
+  '.es-detail .es-dbody li{display:flex;flex-direction:column;gap:1px;padding:7px 0;border-top:1px solid color-mix(in oklch,var(--foreground) 8%,transparent)}',
+  '.es-detail .es-dbody li>.font-medium{font-size:13.5px;font-weight:600}',
+  '.es-detail .es-dbody li>.text-muted-foreground{font-size:12.5px}',
+  '.et-grid>div>b{white-space:pre-line}',
+  '.et-grid>div>b.et-chips{display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;align-items:flex-start;gap:5px!important;margin-top:3px}',
+  '.et-chip{display:inline-block!important;flex:0 0 auto!important;width:auto!important;font-style:normal;font-size:12px;font-weight:600;line-height:1.3;padding:3px 9px;border-radius:999px;background:color-mix(in oklch,var(--primary) 10%,transparent);color:var(--primary)}',
 
   /* ---------- Forms ---------- */
   // Radio choices: the dot beside its label, not above it.
