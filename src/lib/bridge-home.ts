@@ -247,11 +247,15 @@ export const HOME_FEES_JS = String.raw`
   };
   var noticeRows = function () {
     var rows = listOf((noticeSource() || {}).body);
-    rows = rows.filter(function (r) { return NOT_NOTICES.indexOf(String(noticeCategory(r)).toLowerCase()) < 0; });
+    // Simple layout: everything is a notice (no separate calendar entries).
+    if (!isSimple()) rows = rows.filter(function (r) { return NOT_NOTICES.indexOf(String(noticeCategory(r)).toLowerCase()) < 0; });
     var inst = activeInstitute();
     // Only this school (branch): drop anything that says it belongs elsewhere.
     rows = rows.filter(function (r) { return !r.institute_uuid || !inst || r.institute_uuid === inst; });
-    var when = function (r) { var d = dateOf(pick(r, ["start_date", "published_at", "created_at", "date"])); return d ? d.getTime() : 0; };
+    // Simple layout shows the latest notice: the one posted last (a holiday
+    // posted early for a later date should not stay on top).
+    var keys = isSimple() ? ["published_at", "created_at", "start_date", "date"] : ["start_date", "published_at", "created_at", "date"];
+    var when = function (r) { var d = dateOf(pick(r, keys)); return d ? d.getTime() : 0; };
     return rows.slice().sort(function (a, b) { return when(b) - when(a); });
   };
   var noticeCategory = function (r) {
@@ -268,10 +272,24 @@ export const HOME_FEES_JS = String.raw`
     c.appendChild(el("div", "nb-title", pick(r, ["title", "subject", "notice_title"]) || "Notice"));
     var body = pick(r, ["description", "body", "content", "message"]);
     if (body) c.appendChild(el("div", "nb-text", String(body).replace(/<[^>]+>/g, " ")));
-    var atts = Array.isArray(r.attachments) ? r.attachments : [];
+    var atts = noticeFiles(r);
     if (atts.length) c.appendChild(el("div", "nb-att", atts.length + (atts.length === 1 ? " attachment" : " attachments")));
     c.addEventListener("click", function () { openNotice(r); });
     return c;
+  };
+  // Attachments: a list (attachments / files) or a single file field.
+  var noticeFiles = function (r) {
+    var out = [];
+    [r.attachments, r.files, r.documents].forEach(function (l) {
+      (Array.isArray(l) ? l : []).forEach(function (a) {
+        if (typeof a === "string") a = { file_url: a };
+        var url = a && (a.file_url || a.url || a.download_url || a.path);
+        if (url) out.push({ url: url, name: a.original_file_name || a.file_name || a.name || "" });
+      });
+    });
+    var one = pick(r, ["attachment_url", "file_url", "attachment"]);
+    if (typeof one === "string" && one) out.push({ url: one, name: pick(r, ["attachment_name", "file_name"]) || "" });
+    return out.filter(function (f, i) { return out.findIndex(function (g) { return g.url === f.url; }) === i; });
   };
   var openNotice = function (r) {
     var body = el("div", "es-body nb-detail");
@@ -281,17 +299,18 @@ export const HOME_FEES_JS = String.raw`
     var text = pick(r, ["description", "body", "content", "message"]);
     if (text) body.appendChild(el("div", "nb-dtext", String(text).replace(/<[^>]+>/g, " ")));
     var acts = [];
-    (Array.isArray(r.attachments) ? r.attachments : []).forEach(function (a) {
-      var url = a.file_url || a.url, name = a.original_file_name || a.name || "Attachment";
-      if (url) acts.push({ label: "Open " + name, main: false, run: function () { post({ type: "external", url: new URL(url, location.href).href }); } });
+    var files = noticeFiles(r);
+    files.forEach(function (f, i) {
+      var name = f.name || (files.length > 1 ? "attachment " + (i + 1) : "attachment");
+      acts.push({ label: "Open " + name, main: !!isSimple() && i === 0, run: function () { post({ type: "external", url: new URL(f.url, location.href).href }); } });
     });
     acts.push({ label: "All notices", main: false, run: function () { window.__edureoneNavigate("/student/notices"); } });
-    showSheet("Notice Board", body, acts);
+    showSheet(isSimple() ? "Notice" : "Notice Board", body, acts);
   };
   var buildNotices = function () {
     var sec = el("section", "eh-sec eh-notices");
     var head = el("div", "eh-sechead");
-    head.appendChild(el("h3", "eh-title", "Notice Board"));
+    head.appendChild(el("h3", "eh-title", isSimple() ? "Latest Notice" : "Notice Board"));
     var all = el("button", "eh-link", "View all"); all.type = "button";
     all.addEventListener("click", function () { window.__edureoneNavigate("/student/notices"); });
     head.appendChild(all);
@@ -307,11 +326,13 @@ export const HOME_FEES_JS = String.raw`
   var moreNotices = function (sec) {
     var rows = sec.__rows || [], shown = sec.__shown || 0;
     if (shown >= rows.length) return;
-    var next = Math.min(rows.length, shown === 0 ? 3 : shown + NOTICE_STEP);
+    // Simple layout: only the latest notice is shown on the home page.
+    if (isSimple() && shown >= 1) return;
+    var next = isSimple() ? Math.min(rows.length, 1) : Math.min(rows.length, shown === 0 ? 3 : shown + NOTICE_STEP);
     for (var i = shown; i < next; i++) sec.__list.appendChild(noticeCard(rows[i]));
     sec.__shown = next;
     var more = sec.__list.querySelector(".nb-more"); if (more) more.remove();
-    if (next < rows.length) sec.__list.appendChild(el("div", "nb-more", "Scroll for older notices"));
+    if (next < rows.length && !isSimple()) sec.__list.appendChild(el("div", "nb-more", "Scroll for older notices"));
   };
   var paintNotices = function (sec) {
     var got = noticeSource();
@@ -788,6 +809,42 @@ export const HOME_FEES_JS = String.raw`
     feed.appendChild(open);
   };
 
+  /* ================= simple layout: page and menu ================= */
+  // The portal's "Viewing student" strip: in the Simple layout the student is
+  // changed from the profile menu instead.
+  var hideViewingStudent = function () {
+    if (!isSimple()) return;
+    Array.prototype.forEach.call(document.querySelectorAll("p.text-xs"), function (p) {
+      if (!/^viewing student$/i.test(textOf(p))) return;
+      var bar = p.parentElement && p.parentElement.parentElement;
+      if (bar && bar.classList.contains("border-b") && !bar.classList.contains("edureone-hidden")) bar.classList.add("edureone-hidden");
+    });
+  };
+  // Profile menu: "Change student" just above "Sign out".
+  var profileMenu = function () {
+    if (!isSimple()) return;
+    var menu = q("[role=menu][data-state=open]");
+    if (!menu || menu.querySelector(".eapp-change-student")) return;
+    var items = menu.querySelectorAll("[role=menuitem]");
+    var out = null;
+    Array.prototype.forEach.call(items, function (it) { if (/^(sign|log) ?out$/i.test(textOf(it))) out = it; });
+    if (!out) return;
+    var item = out.cloneNode(false);
+    item.className = out.className + " eapp-change-student";
+    item.removeAttribute("id");
+    item.removeAttribute("data-highlighted");
+    item.removeAttribute("aria-disabled");
+    item.removeAttribute("data-disabled");
+    item.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M21 3l-7 7M8 21H3v-5M3 21l7-7"/></svg><span>Change student</span>';
+    item.style.color = "inherit";
+    item.addEventListener("click", function (e) {
+      e.preventDefault(); e.stopPropagation();
+      menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      setTimeout(function () { window.__edureoneNavigate("/select-student"); }, 120);
+    }, true);
+    out.parentNode.insertBefore(item, out);
+  };
+
   /* ================= home: put it together ================= */
   var homeExtras = function () {
     if (location.pathname.indexOf("/student/dashboard") !== 0) return;
@@ -795,17 +852,19 @@ export const HOME_FEES_JS = String.raw`
     if (!box) return;
     hidePortalHeader();
     greeting(box);
-    // Order (Dev, 14 Dec): groups, Event Gallery, Notice Board, School Calendar, Social Media.
+    // Modern (Dev, 14 Dec): groups, Event Gallery, Notice Board, School Calendar, Social Media.
+    // Simple (MPS, 17 Dec): Latest Notice, Event Gallery, Social Media.
     var extra = box.querySelector(".eh-extra");
     if (!extra) {
       extra = el("div", "eh-extra");
-      extra.__n = buildNotices(); extra.__g = buildGallery(); extra.__c = buildCalendar(); extra.__s = buildSocial();
-      [extra.__g, extra.__n, extra.__c, extra.__s].forEach(function (x) { extra.appendChild(x); });
+      extra.__n = buildNotices(); extra.__g = buildGallery(); extra.__s = buildSocial();
+      if (!isSimple()) extra.__c = buildCalendar();
+      (isSimple() ? [extra.__n, extra.__g, extra.__s] : [extra.__g, extra.__n, extra.__c, extra.__s]).forEach(function (x) { extra.appendChild(x); });
       box.appendChild(extra);
     }
     paintNotices(extra.__n);
     paintGallery(extra.__g);
-    paintCalendar(extra.__c);
+    if (extra.__c) paintCalendar(extra.__c);
     paintSocial(extra.__s);
   };
 

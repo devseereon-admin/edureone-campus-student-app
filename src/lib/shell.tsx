@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { AppState } from 'react-native';
 import { BRAND } from './config';
 import { registerForPush, unregisterPush, type WebSession } from './push';
-import { BUILT_IN, type Place, placeFor, placeKey } from './schools';
+import { BUILT_IN, type Place, layoutOf, loadSchools, placeFor, placeKey } from './schools';
 import { KEYS, getItem, getJSON, removeItem, setItem, setJSON } from './storage';
 
 /**
@@ -63,6 +63,8 @@ const SESSIONS_KEY = 'edureon.signed_in_schools';
 
 type SavedPlaces = { active: string | null; list: Place[] };
 
+const persist = (list: Place[], active: string | null) => setJSON(PLACES_KEY, { active, list } satisfies SavedPlaces).catch(() => null);
+
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [hadSession, setHadSession] = useState(false);
@@ -113,6 +115,26 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setActiveKey(list.some((p) => placeKey(p) === active) ? active : null);
       setSessions(signed);
       setReady(true);
+      // The school's layout is set in the Control Centre and can change at any
+      // time: refresh it for the saved schools from the latest list.
+      loadSchools()
+        .then(({ schools, source }) => {
+          if (source === 'built-in') return;
+          setPlaces((cur) => {
+            let changed = false;
+            const next = cur.map((p) => {
+              const s = schools.find((x) => x.code === p.school.code);
+              if (!s || layoutOf(p.school.layout) === layoutOf(s.layout)) return p;
+              changed = true;
+              return { ...p, school: { ...p.school, layout: layoutOf(s.layout) } };
+            });
+            if (!changed) return cur;
+            const a = placeRef.current ? placeKey(placeRef.current) : active;
+            persist(next, next.some((p) => placeKey(p) === a) ? a : null);
+            return next;
+          });
+        })
+        .catch(() => null);
     })();
   }, []);
 
@@ -177,7 +199,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     placeRef.current = place;
   }, [place]);
 
-  const persist = (list: Place[], active: string | null) => setJSON(PLACES_KEY, { active, list } satisfies SavedPlaces).catch(() => null);
 
   /**
    * Open another school. Its portal keeps its own sign-in (each portal has

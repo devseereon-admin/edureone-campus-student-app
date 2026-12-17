@@ -77,6 +77,8 @@ export type ShellBrand = {
   api?: string;
   /** Height (px) of the status bar / notch / punch hole / Dynamic Island area the page is drawn under. */
   top?: number;
+  /** School's app layout from the Control Centre: modern (standard) or simple (shorter home and menu). */
+  layout?: 'modern' | 'simple';
 };
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
@@ -100,6 +102,25 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   window.__edureoneInsets(${JSON.stringify(brand.top || 0)});
   document.addEventListener("DOMContentLoaded", function () { window.__edureoneInsets(); });
+  // The school's app layout (Control Centre): "modern" is the standard
+  // Edureone layout; "simple" is the shorter home and menu (made for MPS).
+  var appLayout = ${JSON.stringify(brand.layout === 'simple' ? 'simple' : 'modern')};
+  var isSimple = function () { return appLayout === "simple"; };
+  var markLayout = function () {
+    var h = document.documentElement;
+    if (h) { h.classList.toggle("eapp-simple", isSimple()); h.classList.toggle("eapp-modern", !isSimple()); }
+  };
+  markLayout();
+  document.addEventListener("DOMContentLoaded", markLayout);
+  window.__edureoneSetLayout = function (l) {
+    var next = l === "simple" ? "simple" : "modern";
+    if (next === appLayout) return;
+    appLayout = next;
+    markLayout();
+    var home = document.getElementById("edureone-home");
+    if (home) home.remove();
+    try { if (window.__edureoneRepaint) window.__edureoneRepaint(); } catch (e) {}
+  };
   var post = function (msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
   };
@@ -932,6 +953,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   var buildHome = function () {
     var box = el("div", "eh-box");
     box.id = "edureone-home";
+    // Simple layout: no Academic / Non-Academic groups on the home page.
+    if (isSimple()) return box;
     var row = el("div", "eh-groups");
     var panel = el("div", "eh-panel");
     var paint = function () {
@@ -1073,6 +1096,8 @@ ${HOME_FEES_JS}
     markKpis();
     homeSections();
     homeExtras();
+    hideViewingStudent();
+    profileMenu();
     feesPage();
     markRows();
     focusItem();
@@ -1087,6 +1112,7 @@ ${HOME_FEES_JS}
     childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "class", "disabled", "aria-checked", "checked"]
   });
   window.addEventListener("load", schedule);
+  window.__edureoneRepaint = schedule;
 
   /* ---- back: the app keeps its own list of pages ---- */
   // The browser history of a single-page portal also holds login and student

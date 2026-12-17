@@ -30,6 +30,22 @@ export const MORE_LINKS: { title: string; icon: IconName; path: string; tint: st
   { title: 'Wallet', icon: 'card-outline', path: '/student/wallet', tint: '#059669' },
 ];
 
+/**
+ * Simple layout (MPS feedback, 17 Dec 2026): Assignments is called Homework,
+ * Notices gets its own icon, and Exams & Results, Study Materials, Library,
+ * Gate Pass, Bus Routes and Wallet are not offered.
+ */
+const SIMPLE_HIDDEN = ['/student/exams', '/student/materials', '/student/library', '/student/gate-pass', '/student/transport', '/student/wallet'];
+const SIMPLE_CHANGES: Record<string, Partial<(typeof MORE_LINKS)[number]>> = {
+  '/student/assignments': { title: 'Homework', icon: 'create-outline' },
+  '/student/notices': { icon: 'newspaper-outline' },
+};
+
+export const moreLinks = (layout?: 'modern' | 'simple') =>
+  layout === 'simple'
+    ? MORE_LINKS.filter((l) => !SIMPLE_HIDDEN.includes(l.path)).map((l) => ({ ...l, ...SIMPLE_CHANGES[l.path] }))
+    : MORE_LINKS;
+
 export const START_SIGNED_IN = '/';
 export const START_SIGNED_OUT = '/login/student';
 

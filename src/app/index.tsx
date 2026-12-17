@@ -18,7 +18,7 @@ import { Button, colors } from '@/components/ui';
 import { SIGN_OUT_SCRIPT, TOGGLE_THEME_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
 import { SchoolPicker } from '@/components/school-picker';
 import { BRAND } from '@/lib/config';
-import { FIXED_SCHOOL, type Place, placeKey } from '@/lib/schools';
+import { FIXED_SCHOOL, type Place, layoutOf, placeKey } from '@/lib/schools';
 import { openLocalFile } from '@/lib/files';
 import { START_SIGNED_IN, START_SIGNED_OUT, TABS, activeTab, showsTabBar } from '@/lib/portal-nav';
 import { useShell } from '@/lib/shell';
@@ -118,12 +118,13 @@ function Portal({ place }: { place: Place }) {
         branch: place.branch?.name,
         logo: place.school.logo,
         api: place.school.api,
+        layout: layoutOf(place.school.layout),
         top: insets.top,
         // iPhone: swipe from the left edge goes back (the app's own page list).
         edgeBack: Platform.OS === 'ios',
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- insets.top only seeds the first page; the effect below keeps it current.
-    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo, place.school.api],
+    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo, place.school.api, place.school.layout],
   );
   // A side menu, popup or sheet is covering the page: hide the tab bar.
   const [overlay, setOverlay] = useState(false);
@@ -326,6 +327,12 @@ function Portal({ place }: { place: Place }) {
     topRef.current = insets.top;
     web.current?.injectJavaScript(insetScript(insets.top));
   }, [insets.top]);
+
+  // The school's layout changed in the Control Centre while the app is open.
+  const layout = layoutOf(place.school.layout);
+  useEffect(() => {
+    web.current?.injectJavaScript(`window.__edureoneSetLayout && window.__edureoneSetLayout(${JSON.stringify(layout)}); true;`);
+  }, [layout]);
 
   const onLoadEnd = useCallback(() => {
     setLoading(false);

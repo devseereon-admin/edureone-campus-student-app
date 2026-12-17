@@ -7,9 +7,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 're
 import { SchoolBadge } from '@/components/school-picker';
 import { Row, SectionTitle, useColors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
-import { MORE_LINKS } from '@/lib/portal-nav';
+import { moreLinks } from '@/lib/portal-nav';
 import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
-import { FIXED_SCHOOL, placeSubtitle, placeTitle } from '@/lib/schools';
+import { FIXED_SCHOOL, layoutOf, placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
 const PRIVACY_URL = BRAND.privacyPolicyUrl;
@@ -35,6 +35,7 @@ export default function More() {
   const shell = useShell();
   const colors = useColors();
   const push = usePushStatus();
+  const simple = layoutOf(shell.place?.school.layout) === 'simple';
   const open = (path: string) => {
     router.back();
     shell.send({ kind: 'navigate', path });
@@ -46,7 +47,8 @@ export default function More() {
       // Keeps the first rows clear of the see-through iOS header.
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
-      {shell.place ? (
+      {/* Simple layout: no school card above the modules (MPS feedback). */}
+      {shell.place && !simple ? (
         <Pressable
           // A school's own app has one school: nothing to switch to.
           disabled={!!FIXED_SCHOOL}
@@ -82,7 +84,7 @@ export default function More() {
         <>
           <SectionTitle>Modules</SectionTitle>
           <View style={styles.grid}>
-            {MORE_LINKS.map((l) => (
+            {moreLinks(layoutOf(shell.place?.school.layout)).map((l) => (
               <Pressable
                 key={l.path}
                 onPress={() => open(l.path)}

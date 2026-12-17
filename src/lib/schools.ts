@@ -31,7 +31,13 @@ export type School = {
   loginPath: string;
   terms: string[];
   branches: Branch[];
+  /** How the app lays out its screens for this school (Control Centre "App layout"). */
+  layout?: Layout;
 };
+
+/** modern = the standard Edureone layout (every school); simple = the shorter home and menu (MPS). */
+export type Layout = 'modern' | 'simple';
+export const layoutOf = (v: unknown): Layout => (v === 'simple' ? 'simple' : 'modern');
 
 /** What the person chose: a school, and its branch when it has several. */
 export type Place = { school: Omit<School, 'branches'>; branch?: Branch };
@@ -90,6 +96,7 @@ function parseSchool(raw: unknown): School | null {
     loginPath: login && login.startsWith('/') ? login : '/login/student',
     terms: Array.isArray(r.search_terms) ? r.search_terms.map((t) => str(t, 60)).filter((t): t is string => !!t) : [],
     branches: Array.isArray(r.branches) ? r.branches.map(parseBranch).filter((b): b is Branch => !!b) : [],
+    layout: layoutOf(r.layout),
   };
 }
 
