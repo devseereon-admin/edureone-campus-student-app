@@ -36,15 +36,35 @@ export const MORE_LINKS: { title: string; icon: IconName; path: string; tint: st
  * Gate Pass, Bus Routes and Wallet are not offered.
  */
 const SIMPLE_HIDDEN = ['/student/exams', '/student/materials', '/student/library', '/student/gate-pass', '/student/transport', '/student/wallet'];
+// Names (MPS, 19 Dec): Notices, Calendar and Event Gallery everywhere in the app.
 const SIMPLE_CHANGES: Record<string, Partial<(typeof MORE_LINKS)[number]>> = {
   '/student/assignments': { title: 'Homework', icon: 'create-outline' },
-  '/student/notices': { icon: 'newspaper-outline' },
+  '/student/notices': { title: 'Notices', icon: 'newspaper-outline' },
+  '/student/calendar': { title: 'Calendar' },
+  '/student/gallery': { title: 'Event Gallery' },
 };
 
-export const moreLinks = (layout?: 'modern' | 'simple') =>
-  layout === 'simple'
+/**
+ * A module tile shows only when the school's portal menu offers that page
+ * (the school can switch modules off on its website). The calendar belongs to
+ * the portal's notices module; profile and syllabus are always there.
+ */
+const MENU_ENTRY: Record<string, string | null> = {
+  '/profile': null,
+  '/app/syllabus': null,
+  '/student/calendar': '/student/notices',
+};
+const inMenu = (path: string, menu: string[] | null) => {
+  if (!menu || !menu.length) return true; // not read yet: show everything
+  const entry = path in MENU_ENTRY ? MENU_ENTRY[path] : path;
+  return entry === null || menu.some((m) => m === entry || m.startsWith(`${entry}/`));
+};
+
+export const moreLinks = (layout?: 'modern' | 'simple', menu: string[] | null = null) =>
+  (layout === 'simple'
     ? MORE_LINKS.filter((l) => !SIMPLE_HIDDEN.includes(l.path)).map((l) => ({ ...l, ...SIMPLE_CHANGES[l.path] }))
-    : MORE_LINKS;
+    : MORE_LINKS
+  ).filter((l) => inMenu(l.path, menu));
 
 export const START_SIGNED_IN = '/';
 export const START_SIGNED_OUT = '/login/student';

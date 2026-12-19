@@ -35,6 +35,8 @@ export type BridgeMessage =
   | { type: 'overlay'; open: boolean }
   | { type: 'print'; html: string; title?: string }
   | { type: 'theme'; dark: boolean; bg?: string | null }
+  /** Pages in the portal's side menu: the modules this school has switched on for this person. */
+  | { type: 'menu'; paths: string[] }
   | { type: 'error'; message: string };
 
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -56,7 +58,7 @@ export const TOGGLE_THEME_SCRIPT = `(function(){var b=document.querySelector('[a
 
 /** Clears the portal's client session (same keys as the portal's own logout). */
 export const SIGN_OUT_SCRIPT = `(function(){
-  var L=["user","edureone.auth.user","access_token","refresh_token","session_uuid","active_institute_uuid","auth-storage","institute-storage","edureone.parent.opened-child"];
+  var L=["user","edureone.auth.user","access_token","refresh_token","session_uuid","active_institute_uuid","auth-storage","institute-storage","edureone.parent.opened-child","edureone.app.webmenu"];
   var S=["edureone.superadmin.global.session","edureone.student-selection"];
   L.forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});
   S.forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});
@@ -135,6 +137,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app .app-topbar{padding-top:var(--eapp-top,0px)!important;height:calc(3.5rem + var(--eapp-top,0px))!important;box-sizing:border-box!important}" +
     // The portal sets these with !important inside its "base" layer, which beats
     // any unlayered !important; joining that layer with a stronger selector wins.
+    // Reading the side menu for the More screen: keep it invisible meanwhile.
+    "html.edureone-scan .app-mobile-sidebar,html.edureone-scan div.fixed.inset-0[data-state]{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}" +
+    // ...and taps on the page still work during that moment (the open menu would block them).
+    "html.edureone-scan body{pointer-events:auto!important}" +
     "@layer base{html.in-edureone-app .app-mobile-sidebar{padding-top:var(--eapp-top,0px)!important;padding-bottom:0!important}}" +
     "html.in-edureone-app body:not(:has(.app-topbar)){padding-top:var(--eapp-top,0px)}" +
     "html.in-edureone-app body:not(:has(.app-topbar)) .min-h-screen{min-height:calc(100vh - var(--eapp-top,0px))!important}" +
@@ -1064,7 +1070,11 @@ ${HOME_FEES_JS}
     });
     // The app tells the page when it returns to the front (Android WebViews
     // don't always fire visibilitychange).
-    window.__edureoneResume = function (away) { hiddenAt = 0; resume(away || 0); };
+    window.__edureoneResume = function (away) {
+      hiddenAt = 0; resume(away || 0);
+      // Back after a while: the school may have switched modules on or off.
+      if ((away || 0) > 60000) setTimeout(function () { if (window.__edureoneReadMenu) window.__edureoneReadMenu(); }, 1500);
+    };
     setInterval(function () { if (document.visibilityState === "visible") check(); }, 5 * 60 * 1000);
     setInterval(function () { if (pending) apply(); }, 15000);
     if (document.readyState === "complete") setTimeout(check, 4000);
@@ -1084,7 +1094,7 @@ ${HOME_FEES_JS}
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view");
+    var overlay = !document.documentElement.classList.contains("edureone-scan") && !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -1098,6 +1108,7 @@ ${HOME_FEES_JS}
     homeExtras();
     hideViewingStudent();
     profileMenu();
+    simpleNames();
     feesPage();
     markRows();
     focusItem();
@@ -1231,7 +1242,53 @@ ${HOME_FEES_JS}
     lastSession = key;
     post({ type: "session", token: token, institute: institute, name: name, role: role });
   };
-  setInterval(function () { reportSession(); reportRoute(); }, 1500);
+  /* ---- side menu -> the app's More screen ---- */
+  // Each school switches modules on and off in its portal, which then leaves
+  // them out of its side menu. The app reads that menu (opened out of sight
+  // for a moment) so More offers only what the website offers.
+  var menuKey = "", scanning = false;
+  var readMenuNow = function () {
+    var root = q(".app-mobile-sidebar") || q("[data-sidebar=sidebar]");
+    if (!root) return false;
+    var paths = [];
+    root.querySelectorAll("a[href^='/']").forEach(function (a) {
+      var p = a.pathname;
+      if (p && p !== "/" && paths.indexOf(p) < 0) paths.push(p);
+    });
+    if (!paths.length) return false;
+    try { localStorage.setItem("edureone.app.webmenu", JSON.stringify(paths)); } catch (e) {}
+    post({ type: "menu", paths: paths });
+    schedule();
+    return true;
+  };
+  var PRE_SIGN_IN = /^[/]($|login|signup|forgot|otp|verify|reset|select-institute|select-student)/;
+  var readMenu = function (force) {
+    if (scanning || PRE_SIGN_IN.test(location.pathname) || location.pathname.indexOf("/student/") !== 0) return;
+    var key = "";
+    try { key = (localStorage.getItem("access_token") || "") + "|" + (localStorage.getItem("active_institute_uuid") || ""); } catch (e) {}
+    if (key === "|" || (!force && key === menuKey)) return;
+    if (menuOpen()) { if (readMenuNow()) menuKey = key; return; }
+    if (q("[role=dialog][data-state=open],[role=alertdialog],[role=menu],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view")) return;
+    var t = q(".app-topbar [data-sidebar=trigger]");
+    if (!t) return;
+    scanning = true;
+    document.documentElement.classList.add("edureone-scan");
+    t.click();
+    var tries = 0;
+    var finish = function () {
+      closeMenu();
+      setTimeout(function () { document.documentElement.classList.remove("edureone-scan"); scanning = false; schedule(); }, 250);
+    };
+    var poll = function () {
+      tries++;
+      if (q(".app-mobile-sidebar") && readMenuNow()) { menuKey = key; finish(); return; }
+      if (tries > 12) { finish(); return; }
+      setTimeout(poll, 150);
+    };
+    setTimeout(poll, 200);
+  };
+  window.__edureoneReadMenu = function () { readMenu(true); };
+  setInterval(function () { reportSession(); reportRoute(); readMenu(false); }, 1500);
   window.addEventListener("load", reportSession);
 
   /* ---- downloads ---- */

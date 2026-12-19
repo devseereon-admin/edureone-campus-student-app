@@ -820,6 +820,28 @@ export const HOME_FEES_JS = String.raw`
       if (bar && bar.classList.contains("border-b") && !bar.classList.contains("edureone-hidden")) bar.classList.add("edureone-hidden");
     });
   };
+  // Names (MPS, 19 Dec): the portal's menu and page titles say Notices,
+  // Calendar and Event Gallery too, so the whole app uses one name for each.
+  var SIMPLE_NAMES = { "/student/assignments": "Homework", "/student/notices": "Notices", "/student/calendar": "Calendar", "/student/gallery": "Event Gallery" };
+  var setLabel = function (node, name) {
+    var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    var t, first = null;
+    while ((t = walker.nextNode())) { if (t.nodeValue.trim()) { if (!first) first = t; else t.nodeValue = ""; } }
+    if (first && first.nodeValue.trim() !== name) first.nodeValue = name;
+  };
+  var simpleNames = function () {
+    if (!isSimple()) return;
+    Object.keys(SIMPLE_NAMES).forEach(function (path) {
+      var name = SIMPLE_NAMES[path];
+      document.querySelectorAll(".app-mobile-sidebar a[href='" + path + "'],[data-sidebar=sidebar] a[href='" + path + "']").forEach(function (a) {
+        if (textOf(a) !== name) setLabel(a, name);
+      });
+      if (location.pathname === path) {
+        var h1 = q("main h1");
+        if (h1 && textOf(h1) !== name) setLabel(h1, name);
+      }
+    });
+  };
   // Profile menu: "Change student" just above "Sign out".
   var profileMenu = function () {
     if (!isSimple()) return;
@@ -845,6 +867,16 @@ export const HOME_FEES_JS = String.raw`
     out.parentNode.insertBefore(item, out);
   };
 
+  // The school's own menu (read by the bridge): a home section whose module
+  // the school switched off on its website is left out too.
+  var WEB_MENU_KEY = "edureone.app.webmenu";
+  var webMenu = function () { try { return JSON.parse(localStorage.getItem(WEB_MENU_KEY) || "null"); } catch (e) { return null; } };
+  var moduleOn = function (path) {
+    var m = webMenu();
+    return !Array.isArray(m) || !m.length || m.indexOf(path) >= 0;
+  };
+  var showSection = function (sec, path) { if (sec) sec.style.display = moduleOn(path) ? "" : "none"; };
+
   /* ================= home: put it together ================= */
   var homeExtras = function () {
     if (location.pathname.indexOf("/student/dashboard") !== 0) return;
@@ -866,6 +898,10 @@ export const HOME_FEES_JS = String.raw`
     paintGallery(extra.__g);
     if (extra.__c) paintCalendar(extra.__c);
     paintSocial(extra.__s);
+    showSection(extra.__n, "/student/notices");
+    showSection(extra.__c, "/student/notices");
+    showSection(extra.__g, "/student/gallery");
+    showSection(extra.__s, "/student/social-media");
   };
 
 

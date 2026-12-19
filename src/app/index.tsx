@@ -103,12 +103,13 @@ const insetScript = (top: number) => `window.__edureoneInsets && window.__edureo
 
 function Portal({ place }: { place: Place }) {
   const shell = useShell();
-  const { setUser, setPath, onCommand, setDark, dark } = shell;
+  const { setUser, setPath, onCommand, setDark, dark, setMenuPaths } = shell;
   const insets = useSafeAreaInsets();
   const web = useRef<WebViewHandle>(null);
   const WEB_URL = place.school.web;
   const WEB_ORIGIN = place.school.web;
   const schoolApi = place.school.api;
+  const schoolCode = place.school.code;
   const loginPath = place.school.loginPath || START_SIGNED_OUT;
   const INJECTED = useMemo(
     () =>
@@ -244,6 +245,9 @@ function Portal({ place }: { place: Place }) {
         case 'overlay':
           setOverlay(msg.open);
           break;
+        case 'menu':
+          if (Array.isArray(msg.paths)) setMenuPaths(schoolCode, msg.paths);
+          break;
         case 'print':
           // Print / receipt pages: the phone's own print screen (also saves as PDF).
           Print.printAsync({ html: msg.html }).catch(() => null);
@@ -277,7 +281,7 @@ function Portal({ place }: { place: Place }) {
           break;
       }
     },
-    [setPath, setUser, setDark, schoolApi],
+    [setPath, setUser, setDark, schoolApi, setMenuPaths, schoolCode],
   );
 
   const onShouldStart = useCallback((req: ShouldStartLoadRequest) => {

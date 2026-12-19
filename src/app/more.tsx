@@ -84,7 +84,7 @@ export default function More() {
         <>
           <SectionTitle>Modules</SectionTitle>
           <View style={styles.grid}>
-            {moreLinks(layoutOf(shell.place?.school.layout)).map((l) => (
+            {moreLinks(layoutOf(shell.place?.school.layout), shell.menuPaths).map((l) => (
               <Pressable
                 key={l.path}
                 onPress={() => open(l.path)}
