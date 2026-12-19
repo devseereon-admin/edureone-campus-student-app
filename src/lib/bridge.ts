@@ -23,15 +23,20 @@
  * It never changes what the portal does in a normal browser.
  */
 
+import { HOME_FEES_CSS, HOME_FEES_JS } from './bridge-home';
+
 export type BridgeMessage =
   | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
   | { type: 'download'; name: string; mime: string; base64: string }
+  | { type: 'view'; name: string; mime: string; base64: string }
   | { type: 'downloadUrl'; url: string; name: string; token?: string | null }
   | { type: 'external'; url: string }
   | { type: 'overlay'; open: boolean }
   | { type: 'print'; html: string; title?: string }
   | { type: 'theme'; dark: boolean; bg?: string | null }
+  /** Pages in the portal's side menu: the modules this school has switched on for this person. */
+  | { type: 'menu'; paths: string[] }
   | { type: 'error'; message: string };
 
 export function parseBridgeMessage(raw: string): BridgeMessage | null {
@@ -53,7 +58,7 @@ export const TOGGLE_THEME_SCRIPT = `(function(){var b=document.querySelector('[a
 
 /** Clears the portal's client session (same keys as the portal's own logout). */
 export const SIGN_OUT_SCRIPT = `(function(){
-  var L=["user","edureone.auth.user","access_token","refresh_token","session_uuid","active_institute_uuid","auth-storage","institute-storage","edureone.parent.opened-child"];
+  var L=["user","edureone.auth.user","access_token","refresh_token","session_uuid","active_institute_uuid","auth-storage","institute-storage","edureone.parent.opened-child","edureone.app.webmenu"];
   var S=["edureone.superadmin.global.session","edureone.student-selection"];
   L.forEach(function(k){try{localStorage.removeItem(k)}catch(e){}});
   S.forEach(function(k){try{sessionStorage.removeItem(k)}catch(e){}});
@@ -64,23 +69,83 @@ export const SIGN_OUT_SCRIPT = `(function(){
  * Only runs on the portal itself: payment gateway pages and other sites the
  * portal redirects to are left untouched.
  */
-export type ShellBrand = { name?: string; short?: string; branch?: string; logo?: string; edgeBack?: boolean };
+export type ShellBrand = {
+  name?: string;
+  short?: string;
+  branch?: string;
+  logo?: string;
+  edgeBack?: boolean;
+  /** The school's API base (e.g. https://api.example.com/api/v1), until the portal's own calls show it. */
+  api?: string;
+  /** Height (px) of the status bar / notch / punch hole / Dynamic Island area the page is drawn under. */
+  top?: number;
+  /** School's app layout from the Control Centre: modern (standard) or simple (shorter home and menu). */
+  layout?: 'modern' | 'simple';
+};
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
   if (window.__edureoneShell) return;
   if (${JSON.stringify(portalOrigin)} && location.origin !== ${JSON.stringify(portalOrigin)}) return;
   window.__edureoneShell = { version: 1 };
+  // Full-screen app: the page is drawn under the status bar, notch, punch hole
+  // or Dynamic Island. --eapp-top is that area's height; bars and headers pad
+  // their content by it, so nothing sits under the cut-out.
+  // Kept in its own <style> (the portal rewrites <html style> for its theme).
+  var insetTop = 0;
+  window.__edureoneInsets = function (top) {
+    if (top != null) insetTop = Math.max(0, Math.round(top || 0));
+    try {
+      var root = document.head || document.documentElement;
+      if (!root) return;
+      var st = document.getElementById("edureone-insets");
+      if (!st) { st = document.createElement("style"); st.id = "edureone-insets"; root.appendChild(st); }
+      st.textContent = ":root{--eapp-top:" + insetTop + "px}";
+    } catch (e) {}
+  };
+  window.__edureoneInsets(${JSON.stringify(brand.top || 0)});
+  document.addEventListener("DOMContentLoaded", function () { window.__edureoneInsets(); });
+  // The school's app layout (Control Centre): "modern" is the standard
+  // Edureone layout; "simple" is the shorter home and menu (made for MPS).
+  var appLayout = ${JSON.stringify(brand.layout === 'simple' ? 'simple' : 'modern')};
+  var isSimple = function () { return appLayout === "simple"; };
+  var markLayout = function () {
+    var h = document.documentElement;
+    if (h) { h.classList.toggle("eapp-simple", isSimple()); h.classList.toggle("eapp-modern", !isSimple()); }
+  };
+  markLayout();
+  document.addEventListener("DOMContentLoaded", markLayout);
+  window.__edureoneSetLayout = function (l) {
+    var next = l === "simple" ? "simple" : "modern";
+    if (next === appLayout) return;
+    appLayout = next;
+    markLayout();
+    var home = document.getElementById("edureone-home");
+    if (home) home.remove();
+    try { if (window.__edureoneRepaint) window.__edureoneRepaint(); } catch (e) {}
+  };
   var post = function (msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
   };
 
   /* ---- look: the native tab bar replaces the portal's mobile bottom bar ---- */
-  // The app already keeps the portal below the status bar, so the portal's own
-  // safe-area padding would add a second, empty strip at the top. Pages also
-  // leave room at the bottom for the floating tab bar (--edureone-tabbar).
+  // The page runs full screen: the top bar's background reaches behind the
+  // status bar / notch, and its content starts below it (--eapp-top). Pages
+  // with no top bar (login, child picker) and side panels move down the same
+  // way. Pages also leave room at the bottom for the floating tab bar
+  // (--edureone-tabbar).
   var css = ".app-bottom-nav{display:none!important}" +
-    "html.in-edureone-app .app-topbar{padding-top:0!important;height:3.5rem!important}" +
-    "html.in-edureone-app .app-mobile-sidebar{padding-top:0!important;padding-bottom:0!important}" +
+    "html.in-edureone-app .app-topbar{padding-top:var(--eapp-top,0px)!important;height:calc(3.5rem + var(--eapp-top,0px))!important;box-sizing:border-box!important}" +
+    // The portal sets these with !important inside its "base" layer, which beats
+    // any unlayered !important; joining that layer with a stronger selector wins.
+    // Reading the side menu for the More screen: keep it invisible meanwhile.
+    "html.edureone-scan .app-mobile-sidebar,html.edureone-scan div.fixed.inset-0[data-state]{opacity:0!important;pointer-events:none!important;transition:none!important;animation:none!important}" +
+    // ...and taps on the page still work during that moment (the open menu would block them).
+    "html.edureone-scan body{pointer-events:auto!important}" +
+    "@layer base{html.in-edureone-app .app-mobile-sidebar{padding-top:var(--eapp-top,0px)!important;padding-bottom:0!important}}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)){padding-top:var(--eapp-top,0px)}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)) .min-h-screen{min-height:calc(100vh - var(--eapp-top,0px))!important}" +
+    "html.in-edureone-app [role=dialog].inset-y-0:not(.app-mobile-sidebar),html.in-edureone-app [role=dialog].inset-x-0.top-0{padding-top:calc(var(--eapp-top,0px) + 1rem)!important}" +
+    "html.in-edureone-app [data-sonner-toaster][data-y-position=top]{top:calc(var(--eapp-top,0px) + 12px)!important}" +
     "html.in-edureone-app main{padding-bottom:calc(var(--edureone-tabbar,0px) + 12px)!important}" +
     "html.in-edureone-app body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}" +
     // Student & parent app: the staff "User login" link stays on the website only.
@@ -159,6 +224,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".eh-a .eh-ic{background:color-mix(in oklch,#2563eb 14%,transparent);color:#2563eb}.eh-b .eh-ic{background:color-mix(in oklch,#ea580c 14%,transparent);color:#ea580c}" +
     "html.dark .eh-a .eh-ic{color:#93c5fd}html.dark .eh-b .eh-ic{color:#fdba74}" +
     ".eh-label{font-size:12px;font-weight:600;line-height:1.25;text-align:center}" +
+    "html.eh-on #edureone-home~*{display:none!important}" +
     ".eh-heading{margin:22px 0 10px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-foreground)}" +
     // Swipe-back arrow at the left edge (iPhone).
     ".edureone-back{position:fixed;left:-30px;width:44px;height:44px;border-radius:22px;z-index:2147483001;display:flex;align-items:center;justify-content:center;" +
@@ -235,7 +301,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".edureone-confirm .ec-actions{flex-direction:row-reverse}.edureone-confirm .ec-actions button{flex:1}" +
     "@keyframes edureone-fade{from{opacity:0}to{opacity:1}}" +
     "@keyframes edureone-up{from{transform:translateY(100%)}to{transform:none}}" +
-    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}";
+    "@media (prefers-reduced-motion:reduce){.edureone-sheet,.edureone-sheet .es-panel,.edureone-confirm,.eh-panel.open,.eg-view,.sy-view{animation:none!important;transition:none!important}}" +
+    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}" +
+    // Home extras (greeting, notice board, gallery, social) and the fees page.
+    ${JSON.stringify(HOME_FEES_CSS)};
   var addStyle = function () {
     if (!document.head || document.getElementById("edureone-shell-css")) return;
     var s = document.createElement("style");
@@ -272,6 +341,18 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     if (t && !menuOpen()) t.click();
   };
   var textOf = function (n) { return ((n && n.textContent) || "").replace(/\\s+/g, " ").trim(); };
+
+  // The branch without the school's name in front ("Mothers Public School Unit - 1" -> "Unit - 1").
+  var alnum = function (t) { return String(t || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
+  var branchShort = function (school) {
+    var branch = String(brand.branch || "").trim(), key = alnum(school || brand.name);
+    if (branch && key && alnum(branch).indexOf(key) === 0) {
+      var seen = 0, i = 0;
+      for (; i < branch.length && seen < key.length; i++) if (/[A-Za-z0-9]/.test(branch[i])) seen++;
+      branch = branch.slice(i).replace(/^[^A-Za-z0-9]+/, "").trim();
+    }
+    return branch && alnum(branch) !== key ? branch : "";
+  };
 
   /* ---- top bar: the school's logo and name ---- */
   var LOGO_KEY = "edureone.app.logo";
@@ -315,10 +396,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     nm.className = "eb-name";
     nm.textContent = name;
     txt.appendChild(nm);
-    if (brand.branch) {
+    if (branchShort(name)) {
       var sub = document.createElement("span");
       sub.className = "eb-sub";
-      sub.textContent = brand.branch;
+      sub.textContent = branchShort(name);
       txt.appendChild(sub);
     }
     el.appendChild(mark);
@@ -856,17 +937,20 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     lib: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
     bus: '<rect x="4" y="3" width="16" height="15" rx="3"/><path d="M4 11h16M8 18v3M16 18v3"/><circle cx="8" cy="14.5" r="1"/><circle cx="16" cy="14.5" r="1"/>',
     door: '<path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h20M13 4.6V20H5V6.6a2 2 0 0 1 1.5-1.9l4-1A2 2 0 0 1 13 4.6zM10 12v.01"/>',
+    list: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 5.5l1 1 2-2M4 11.5l1 1 2-2M4 17.5l1 1 2-2"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    doc: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/><circle cx="17" cy="17" r="0.5"/>',
     wallet: '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>'
   };
+  // Names as in the portal's own menu.
   var GROUPS = [
-    { key: "academic", title: "Academic", sub: "Timetable, homework, syllabus, exams", icon: "book", tone: "a", items: [
-      ["Timetable", "/student/timetable", "clock"], ["Homework", "/student/assignments", "clip"],
-      ["Syllabus & Study Material", "/student/materials", "file"], ["Exams & Results", "/student/exams", "award"],
-      ["Academic Updates", "/student/notices", "mega"]] },
-    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, gallery, fees", icon: "star", tone: "b", items: [
-      ["Attendance", "/student/attendance", "check"], ["Holiday List", "/student/notices", "sun"],
-      ["Gallery", "/student/gallery", "image"], ["Fees", "/student/fees", "rupee"], ["Library", "/student/library", "lib"],
-      ["Transport", "/student/transport", "bus"], ["Gate Pass", "/student/gate-pass", "door"], ["Wallet", "/student/wallet", "wallet"]] }
+    { key: "academic", title: "Academic", sub: "Profile, assignments, timetable, syllabus, study materials, results", icon: "book", tone: "a", items: [
+      ["My Profile", "/profile", "user"], ["Assignments", "/student/assignments", "clip"],
+      ["My Timetable", "/student/timetable", "clock"], ["Syllabus", "/app/syllabus", "list"],
+      ["Study Materials", "/student/materials", "file"], ["Exams & Results", "/student/exams", "award"]] },
+    { key: "non", title: "Non-Academic", sub: "Attendance, holidays, fees, notices", icon: "star", tone: "b", items: [
+      ["My Attendance", "/student/attendance", "check"], ["Holiday Calendar & Events", "/student/calendar", "sun"],
+      ["Fees", "/student/fees", "rupee"], ["Notices & Communications", "/student/notices", "mega"]] }
   ];
   var svgOf = function (name) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || "") + "</svg>";
@@ -875,6 +959,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   var buildHome = function () {
     var box = el("div", "eh-box");
     box.id = "edureone-home";
+    // Simple layout: no Academic / Non-Academic groups on the home page.
+    if (isSimple()) return box;
     var row = el("div", "eh-groups");
     var panel = el("div", "eh-panel");
     var paint = function () {
@@ -907,20 +993,93 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     });
     box.appendChild(row);
     box.appendChild(panel);
-    box.appendChild(el("div", "eh-heading", "Overview"));
     paint();
     return box;
   };
+  // The app draws the whole student home (see bridge-home.ts): its box goes
+  // right after the portal's page header, and the portal's own cards below it
+  // are hidden (html.eh-on).
   var homeSections = function () {
-    if (location.pathname.indexOf("/student/dashboard") !== 0) return;
-    var icon = q("main .flex.justify-between>div.rounded-lg.justify-center:last-child");
-    var grid = icon && icon.closest(".grid");
-    if (!grid || !grid.parentNode) return;
+    var on = location.pathname.indexOf("/student/dashboard") === 0;
+    var h1 = on && q("main h1");
+    var head = h1 && h1.parentElement && h1.parentElement.parentElement;
+    if (!head || head.tagName === "MAIN" || !head.parentNode) { document.documentElement.classList.remove("eh-on"); return; }
     var box = document.getElementById("edureone-home");
-    if (box && box.nextElementSibling === grid) return;
-    if (box) box.remove();
-    grid.parentNode.insertBefore(box || buildHome(), grid);
+    if (!box || box.previousElementSibling !== head) {
+      if (box) box.remove();
+      head.parentNode.insertBefore(box || buildHome(), head.nextSibling);
+    }
+    document.documentElement.classList.add("eh-on");
   };
+
+${HOME_FEES_JS}
+
+  /* ---- stay current: reload when the school deploys a new portal version ---- */
+  // A new module (e.g. a new sidebar entry) arrives as a new portal build. The
+  // page checks the live index.html on open, when the app comes back to the
+  // front and every 5 minutes; if its main script changed, the page reloads
+  // itself at a quiet moment (no typing, no popup or menu open).
+  (function () {
+    var KEY = "edureone.app.ver";
+    var mainOf = function (html) {
+      var m = /[/]assets[/]index-[A-Za-z0-9_-]+[.]js/.exec(html || "");
+      return m ? m[0] : "";
+    };
+    var current = function () {
+      var s = document.querySelector("script[type=module][src*='/assets/index-']");
+      return s ? mainOf(s.getAttribute("src")) : "";
+    };
+    var pending = "", last = 0, hiddenAt = 0;
+    var quiet = function () {
+      var a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+      if (document.querySelector("[role=dialog][data-state=open],[role=alertdialog],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view")) return false;
+      return document.visibilityState === "visible";
+    };
+    var apply = function () {
+      if (!pending || !quiet()) return;
+      try {
+        if (sessionStorage.getItem(KEY) === pending) return; // tried once already; don't loop on a stale cache
+        sessionStorage.setItem(KEY, pending);
+      } catch (e) {}
+      location.reload();
+    };
+    var check = function () {
+      var now = Date.now();
+      if (now - last < 20000) { apply(); return; }
+      last = now;
+      var mine = current();
+      if (!mine || !window.fetch) return;
+      fetch(location.origin + "/?_v=" + now, { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.text() : ""; })
+        .then(function (html) {
+          var live = mainOf(html);
+          if (live && live !== mine) { pending = live; apply(); }
+        })
+        .catch(function () {});
+    };
+    var resume = function (away) {
+      // Back after a long break: fresh page, so menus and data are current.
+      if (away > 30 * 60 * 1000 && quiet()) { location.reload(); return; }
+      last = 0;
+      check();
+    };
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt) { var away = Date.now() - hiddenAt; hiddenAt = 0; resume(away); }
+    });
+    // The app tells the page when it returns to the front (Android WebViews
+    // don't always fire visibilitychange).
+    window.__edureoneResume = function (away) {
+      hiddenAt = 0; resume(away || 0);
+      // Back after a while: the school may have switched modules on or off.
+      if ((away || 0) > 60000) setTimeout(function () { if (window.__edureoneReadMenu) window.__edureoneReadMenu(); }, 1500);
+    };
+    setInterval(function () { if (document.visibilityState === "visible") check(); }, 5 * 60 * 1000);
+    setInterval(function () { if (pending) apply(); }, 15000);
+    if (document.readyState === "complete") setTimeout(check, 4000);
+    else window.addEventListener("load", function () { setTimeout(check, 4000); });
+  })();
 
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;
@@ -935,7 +1094,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     } catch (e) { return null; }
   };
   var watch = function () {
-    var overlay = !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
+    var overlay = !document.documentElement.classList.contains("edureone-scan") && !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view");
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -946,6 +1105,11 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     tableCards();
     markKpis();
     homeSections();
+    homeExtras();
+    hideViewingStudent();
+    profileMenu();
+    simpleNames();
+    feesPage();
     markRows();
     focusItem();
   };
@@ -959,6 +1123,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     childList: true, subtree: true, attributes: true, attributeFilter: ["data-state", "class", "disabled", "aria-checked", "checked"]
   });
   window.addEventListener("load", schedule);
+  window.__edureoneRepaint = schedule;
 
   /* ---- back: the app keeps its own list of pages ---- */
   // The browser history of a single-page portal also holds login and student
@@ -980,6 +1145,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   window.__edureoneBack = function () {
     if (closeMenu()) return true;
     if (q(".edureone-sheet")) { closeSheet(); return true; }
+    var viewer = q(".eg-view");
+    if (viewer) { viewer.remove(); schedule(); return true; }
+    var syl = q(".sy-view");
+    if (syl) { syl.remove(); schedule(); return true; }
     if (!canBack()) return false;
     stack.pop();
     saveStack();
@@ -1050,6 +1219,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
 
   /* Native tab taps: client-side navigation, no reload (React Router listens to popstate). */
   window.__edureoneNavigate = function (path) {
+    // Screens the app draws itself (the portal has no student page for them).
+    if (path === "/app/syllabus") { openSyllabus(); return; }
     if (!path || location.pathname === path) return;
     var idx = (history.state && typeof history.state.idx === "number") ? history.state.idx + 1 : 0;
     history.pushState({ usr: null, key: Math.random().toString(36).slice(2, 10), idx: idx }, "", path);
@@ -1071,7 +1242,53 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     lastSession = key;
     post({ type: "session", token: token, institute: institute, name: name, role: role });
   };
-  setInterval(function () { reportSession(); reportRoute(); }, 1500);
+  /* ---- side menu -> the app's More screen ---- */
+  // Each school switches modules on and off in its portal, which then leaves
+  // them out of its side menu. The app reads that menu (opened out of sight
+  // for a moment) so More offers only what the website offers.
+  var menuKey = "", scanning = false;
+  var readMenuNow = function () {
+    var root = q(".app-mobile-sidebar") || q("[data-sidebar=sidebar]");
+    if (!root) return false;
+    var paths = [];
+    root.querySelectorAll("a[href^='/']").forEach(function (a) {
+      var p = a.pathname;
+      if (p && p !== "/" && paths.indexOf(p) < 0) paths.push(p);
+    });
+    if (!paths.length) return false;
+    try { localStorage.setItem("edureone.app.webmenu", JSON.stringify(paths)); } catch (e) {}
+    post({ type: "menu", paths: paths });
+    schedule();
+    return true;
+  };
+  var PRE_SIGN_IN = /^[/]($|login|signup|forgot|otp|verify|reset|select-institute|select-student)/;
+  var readMenu = function (force) {
+    if (scanning || PRE_SIGN_IN.test(location.pathname) || location.pathname.indexOf("/student/") !== 0) return;
+    var key = "";
+    try { key = (localStorage.getItem("access_token") || "") + "|" + (localStorage.getItem("active_institute_uuid") || ""); } catch (e) {}
+    if (key === "|" || (!force && key === menuKey)) return;
+    if (menuOpen()) { if (readMenuNow()) menuKey = key; return; }
+    if (q("[role=dialog][data-state=open],[role=alertdialog],[role=menu],.edureone-sheet,.edureone-confirm,.eg-view,.sy-view")) return;
+    var t = q(".app-topbar [data-sidebar=trigger]");
+    if (!t) return;
+    scanning = true;
+    document.documentElement.classList.add("edureone-scan");
+    t.click();
+    var tries = 0;
+    var finish = function () {
+      closeMenu();
+      setTimeout(function () { document.documentElement.classList.remove("edureone-scan"); scanning = false; schedule(); }, 250);
+    };
+    var poll = function () {
+      tries++;
+      if (q(".app-mobile-sidebar") && readMenuNow()) { menuKey = key; finish(); return; }
+      if (tries > 12) { finish(); return; }
+      setTimeout(poll, 150);
+    };
+    setTimeout(poll, 200);
+  };
+  window.__edureoneReadMenu = function () { readMenu(true); };
+  setInterval(function () { reportSession(); reportRoute(); readMenu(false); }, 1500);
   window.addEventListener("load", reportSession);
 
   /* ---- downloads ---- */

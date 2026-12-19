@@ -7,9 +7,9 @@ import { Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 're
 import { SchoolBadge } from '@/components/school-picker';
 import { Row, SectionTitle, useColors } from '@/components/ui';
 import { APP_VERSION, BRAND } from '@/lib/config';
-import { MORE_LINKS } from '@/lib/portal-nav';
+import { moreLinks } from '@/lib/portal-nav';
 import { type PushStatus, getPushStatus, onPushStatus } from '@/lib/push';
-import { FIXED_SCHOOL, placeSubtitle, placeTitle } from '@/lib/schools';
+import { FIXED_SCHOOL, layoutOf, placeSubtitle, placeTitle } from '@/lib/schools';
 import { useShell } from '@/lib/shell';
 
 const PRIVACY_URL = BRAND.privacyPolicyUrl;
@@ -35,6 +35,7 @@ export default function More() {
   const shell = useShell();
   const colors = useColors();
   const push = usePushStatus();
+  const simple = layoutOf(shell.place?.school.layout) === 'simple';
   const open = (path: string) => {
     router.back();
     shell.send({ kind: 'navigate', path });
@@ -46,7 +47,8 @@ export default function More() {
       // Keeps the first rows clear of the see-through iOS header.
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 40 }}>
-      {shell.place ? (
+      {/* Simple layout: no school card above the modules (MPS feedback). */}
+      {shell.place && !simple ? (
         <Pressable
           // A school's own app has one school: nothing to switch to.
           disabled={!!FIXED_SCHOOL}
@@ -78,10 +80,32 @@ export default function More() {
         </Pressable>
       ) : null}
 
-      <SectionTitle>School</SectionTitle>
-      {MORE_LINKS.map((l) => (
-        <Row key={l.path} icon={l.icon} title={l.title} onPress={() => open(l.path)} />
-      ))}
+      {shell.user ? (
+        <>
+          <SectionTitle>Modules</SectionTitle>
+          <View style={styles.grid}>
+            {moreLinks(layoutOf(shell.place?.school.layout), shell.menuPaths).map((l) => (
+              <Pressable
+                key={l.path}
+                onPress={() => open(l.path)}
+                accessibilityRole="button"
+                accessibilityLabel={l.title}
+                style={({ pressed }) => [
+                  styles.tile,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  pressed && { transform: [{ scale: 0.96 }], opacity: 0.9 },
+                ]}>
+                <View style={[styles.tileIcon, { backgroundColor: `${l.tint}1F` }]}>
+                  <Ionicons name={l.icon} size={24} color={l.tint} />
+                </View>
+                <Text style={[styles.tileText, { color: colors.text }]} numberOfLines={2}>
+                  {l.title}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      ) : null}
 
       <SectionTitle>App</SectionTitle>
       {shell.user ? (
@@ -136,6 +160,22 @@ export default function More() {
 }
 
 const styles = StyleSheet.create({
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  tile: {
+    // Three cards a row on phones (16 + 16 padding, two 10 gaps).
+    width: '31.4%',
+    flexGrow: 0,
+    minHeight: 104,
+    alignItems: 'center',
+    justifyContent: 'flex-start',
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 6,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  tileIcon: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  tileText: { fontSize: 12.5, fontWeight: '600', textAlign: 'center', lineHeight: 16 },
   school: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -10,7 +10,7 @@ import * as Print from 'expo-print';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Keyboard, Modal, Platform, Pressable, StyleSheet, Text, View, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -18,7 +18,7 @@ import { Button, colors } from '@/components/ui';
 import { SIGN_OUT_SCRIPT, TOGGLE_THEME_SCRIPT, injectedBeforeLoad, navigateScript, parseBridgeMessage } from '@/lib/bridge';
 import { SchoolPicker } from '@/components/school-picker';
 import { BRAND } from '@/lib/config';
-import { FIXED_SCHOOL, type Place, placeKey } from '@/lib/schools';
+import { FIXED_SCHOOL, type Place, layoutOf, placeKey } from '@/lib/schools';
 import { openLocalFile } from '@/lib/files';
 import { START_SIGNED_IN, START_SIGNED_OUT, TABS, activeTab, showsTabBar } from '@/lib/portal-nav';
 import { useShell } from '@/lib/shell';
@@ -50,6 +50,25 @@ async function saveBase64(name: string, mime: string, base64: string) {
   await openLocalFile(file.uri, mime);
 }
 
+/** Saves a file for the in-app viewer and returns its local address. */
+function saveForViewing(name: string, base64: string) {
+  const file = new File(downloadsDir(), safeName(name));
+  if (file.exists) file.delete();
+  file.create();
+  file.write(base64, { encoding: 'base64' });
+  return file.uri;
+}
+
+/** Sites whose pages belong in their own apps (links tapped inside the school's social feed). */
+const SOCIAL_HOSTS = /(^|\.)(facebook\.com|fb\.com|fb\.me|instagram\.com|x\.com|twitter\.com|t\.co|youtube\.com|youtu\.be|threads\.net|whatsapp\.com|wa\.me)$/i;
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return '';
+  }
+};
+
 async function saveFromUrl(url: string, name: string, token?: string | null) {
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -80,14 +99,17 @@ export default function Home() {
   return <Portal key={placeKey(shell.place)} place={shell.place} />;
 }
 
+const insetScript = (top: number) => `window.__edureoneInsets && window.__edureoneInsets(${Math.round(top)}); true;`;
+
 function Portal({ place }: { place: Place }) {
   const shell = useShell();
-  const { setUser, setPath, onCommand, setDark, dark } = shell;
+  const { setUser, setPath, onCommand, setDark, dark, setMenuPaths } = shell;
   const insets = useSafeAreaInsets();
   const web = useRef<WebViewHandle>(null);
   const WEB_URL = place.school.web;
   const WEB_ORIGIN = place.school.web;
   const schoolApi = place.school.api;
+  const schoolCode = place.school.code;
   const loginPath = place.school.loginPath || START_SIGNED_OUT;
   const INJECTED = useMemo(
     () =>
@@ -96,10 +118,14 @@ function Portal({ place }: { place: Place }) {
         short: place.school.shortName,
         branch: place.branch?.name,
         logo: place.school.logo,
+        api: place.school.api,
+        layout: layoutOf(place.school.layout),
+        top: insets.top,
         // iPhone: swipe from the left edge goes back (the app's own page list).
         edgeBack: Platform.OS === 'ios',
       }),
-    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- insets.top only seeds the first page; the effect below keeps it current.
+    [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo, place.school.api, place.school.layout],
   );
   // A side menu, popup or sheet is covering the page: hide the tab bar.
   const [overlay, setOverlay] = useState(false);
@@ -111,6 +137,7 @@ function Portal({ place }: { place: Place }) {
   const [offline, setOffline] = useState(false);
   const canBackRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [viewer, setViewer] = useState<{ uri: string; name: string; mime: string } | null>(null);
   const [progress, setProgress] = useState(0);
   const [keyboard, setKeyboard] = useState(0);
   const [firstPath] = useState(() => shell.takePendingPath());
@@ -218,6 +245,9 @@ function Portal({ place }: { place: Place }) {
         case 'overlay':
           setOverlay(msg.open);
           break;
+        case 'menu':
+          if (Array.isArray(msg.paths)) setMenuPaths(schoolCode, msg.paths);
+          break;
         case 'print':
           // Print / receipt pages: the phone's own print screen (also saves as PDF).
           Print.printAsync({ html: msg.html }).catch(() => null);
@@ -225,6 +255,17 @@ function Portal({ place }: { place: Place }) {
         case 'theme':
           setDark(msg.dark);
           setPageBg(msg.bg && /^rgb\(\d+,\d+,\d+\)$/.test(msg.bg) ? msg.bg : null);
+          break;
+        case 'view':
+          // A receipt to look at: iPhone shows it in the app's viewer, Android
+          // in the system print preview (which can also save it as PDF).
+          try {
+            const uri = saveForViewing(msg.name, msg.base64);
+            if (Platform.OS === 'ios') setViewer({ uri, name: msg.name, mime: msg.mime });
+            else await Print.printAsync({ uri });
+          } catch {
+            await saveBase64(msg.name, msg.mime, msg.base64).catch(() => null);
+          }
           break;
         case 'download':
         case 'downloadUrl':
@@ -240,7 +281,7 @@ function Portal({ place }: { place: Place }) {
           break;
       }
     },
-    [setPath, setUser, setDark, schoolApi],
+    [setPath, setUser, setDark, schoolApi, setMenuPaths, schoolCode],
   );
 
   const onShouldStart = useCallback((req: ShouldStartLoadRequest) => {
@@ -249,6 +290,12 @@ function Portal({ place }: { place: Place }) {
     // it as a file instead, so the portal stays and there is a way back.
     if (/^(blob:|data:)/i.test(url) && req.isTopFrame !== false) {
       web.current?.injectJavaScript(`window.__edureoneSendBlob && window.__edureoneSendBlob(${JSON.stringify(url)}); true;`);
+      return false;
+    }
+    // A post or profile opened from the school's social feed: open it in the
+    // Facebook / Instagram / X app (or browser), never in place of the portal.
+    if (req.isTopFrame !== false && /^https?:/i.test(url) && SOCIAL_HOSTS.test(hostOf(url))) {
+      Linking.openURL(url).catch(() => null);
       return false;
     }
     if (/^(https?:|about:|blob:|data:|javascript:)/i.test(url)) return true;
@@ -265,9 +312,36 @@ function Portal({ place }: { place: Place }) {
     [setPath, WEB_ORIGIN],
   );
 
+  // Back to the front: the page checks for a new portal version (and reloads
+  // after a long break) so features the school adds show up without a manual refresh.
+  useEffect(() => {
+    let since = 0;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const away = since ? Date.now() - since : 0;
+        since = 0;
+        web.current?.injectJavaScript(`window.__edureoneResume && window.__edureoneResume(${away}); true;`);
+      } else if (!since) since = Date.now();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const topRef = useRef(insets.top);
+  useEffect(() => {
+    topRef.current = insets.top;
+    web.current?.injectJavaScript(insetScript(insets.top));
+  }, [insets.top]);
+
+  // The school's layout changed in the Control Centre while the app is open.
+  const layout = layoutOf(place.school.layout);
+  useEffect(() => {
+    web.current?.injectJavaScript(`window.__edureoneSetLayout && window.__edureoneSetLayout(${JSON.stringify(layout)}); true;`);
+  }, [layout]);
+
   const onLoadEnd = useCallback(() => {
     setLoading(false);
     web.current?.injectJavaScript(reserveScript(reserveRef.current));
+    web.current?.injectJavaScript(insetScript(topRef.current));
     if (!loadedOnce.current) {
       loadedOnce.current = true;
       setLoaded(true);
@@ -292,7 +366,9 @@ function Portal({ place }: { place: Place }) {
   const tabWidth = pillWidth > 0 ? (pillWidth - PILL_PAD * 2) / (TABS.length + 1) : 0;
 
   return (
-    <View style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top, paddingBottom: keyboard }}>
+    // Full screen: the page is drawn under the status bar / notch / Dynamic
+    // Island and pads its own content by --eapp-top (see bridge.ts).
+    <View style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboard }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       {progress > 0 && progress < 1 && loaded ? (
         <View style={[styles.progress, { top: insets.top, width: `${Math.round(progress * 100)}%` }]} />
@@ -303,6 +379,8 @@ function Portal({ place }: { place: Place }) {
         style={{ flex: 1 }}
         originWhitelist={['*']}
         injectedJavaScriptBeforeContentLoaded={INJECTED}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         onMessage={onMessage}
         onShouldStartLoadWithRequest={onShouldStart}
         onNavigationStateChange={onNavState}
@@ -438,6 +516,29 @@ function Portal({ place }: { place: Place }) {
           <Text style={[styles.body, { marginTop: 8 }]}>Preparing file…</Text>
         </View>
       ) : null}
+
+      <Modal visible={!!viewer} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setViewer(null)}>
+        {viewer ? (
+          <View style={{ flex: 1, backgroundColor: '#fff' }}>
+            <View style={styles.viewerBar}>
+              <Pressable onPress={() => setViewer(null)} hitSlop={10} accessibilityRole="button">
+                <Text style={styles.viewerBtn}>Done</Text>
+              </Pressable>
+              <Text style={styles.viewerTitle} numberOfLines={1}>{viewer.name.replace(/\.pdf$/i, '')}</Text>
+              <Pressable onPress={() => { openLocalFile(viewer.uri, viewer.mime).catch(() => null); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Share or save">
+                <Ionicons name="share-outline" size={22} color={colors.primary} />
+              </Pressable>
+            </View>
+            <WebView
+              source={{ uri: viewer.uri }}
+              originWhitelist={['file://*']}
+              allowingReadAccessToURL={viewer.uri}
+              allowFileAccess
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : null}
+      </Modal>
     </View>
   );
 }
@@ -474,6 +575,17 @@ function TabButton({
 }
 
 const styles = StyleSheet.create({
+  viewerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E2E8F0',
+  },
+  viewerBtn: { color: colors.primary, fontSize: 17, fontWeight: '600' },
+  viewerTitle: { flex: 1, textAlign: 'center', fontSize: 16, fontWeight: '600', color: '#0F172A' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, backgroundColor: '#fff', gap: 8 },
   title: { fontSize: 18, fontWeight: '700', color: colors.text, textAlign: 'center', marginTop: 8 },
   body: { fontSize: 14, color: colors.muted, textAlign: 'center' },

@@ -3,7 +3,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { AppState } from 'react-native';
 import { BRAND } from './config';
 import { registerForPush, unregisterPush, type WebSession } from './push';
-import { BUILT_IN, type Place, placeFor, placeKey } from './schools';
+import { BUILT_IN, type Place, layoutOf, loadSchools, placeFor, placeKey } from './schools';
 import { KEYS, getItem, getJSON, removeItem, setItem, setJSON } from './storage';
 
 /**
@@ -52,16 +52,22 @@ type ShellState = {
   setBiometricEnabled: (on: boolean) => Promise<void>;
   send: (c: Command) => void;
   onCommand: (fn: (c: Command) => void) => () => void;
+  /** Pages in the open school's portal menu (its switched-on modules); null until first read. */
+  menuPaths: string[] | null;
+  setMenuPaths: (schoolCode: string, paths: string[]) => void;
 };
 
 const Ctx = createContext<ShellState | null>(null);
 
 const RELOCK_AFTER_MS = 60_000;
+const MENUS_KEY = 'edureone.app.menus';
 const HAD_SESSION_KEY = 'edureon.had_session';
 const PLACES_KEY = 'edureon.places';
 const SESSIONS_KEY = 'edureon.signed_in_schools';
 
 type SavedPlaces = { active: string | null; list: Place[] };
+
+const persist = (list: Place[], active: string | null) => setJSON(PLACES_KEY, { active, list } satisfies SavedPlaces).catch(() => null);
 
 export function ShellProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
@@ -82,17 +88,20 @@ export function ShellProvider({ children }: { children: ReactNode }) {
   const placeRef = useRef<Place | null>(null);
   const [sessions, setSessions] = useState<string[]>([]);
   const pending = useRef<string | null>(null);
+  const [menus, setMenus] = useState<Record<string, string[]>>({});
 
   useEffect(() => {
     (async () => {
-      const [saved, signedIn, had, bio, hw, enrolled] = await Promise.all([
+      const [saved, signedIn, had, bio, hw, enrolled, savedMenus] = await Promise.all([
         getJSON<SavedPlaces>(PLACES_KEY),
         getJSON<string[]>(SESSIONS_KEY),
         getItem(HAD_SESSION_KEY),
         getItem(KEYS.biometric),
         LocalAuthentication.hasHardwareAsync().catch(() => false),
         LocalAuthentication.isEnrolledAsync().catch(() => false),
+        getJSON<Record<string, string[]>>(MENUS_KEY),
       ]);
+      if (savedMenus && typeof savedMenus === 'object') setMenus(savedMenus);
       const available = Boolean(hw && enrolled);
       setBioAvailable(available);
       setBio(bio === '1' && available);
@@ -113,6 +122,26 @@ export function ShellProvider({ children }: { children: ReactNode }) {
       setActiveKey(list.some((p) => placeKey(p) === active) ? active : null);
       setSessions(signed);
       setReady(true);
+      // The school's layout is set in the Control Centre and can change at any
+      // time: refresh it for the saved schools from the latest list.
+      loadSchools()
+        .then(({ schools, source }) => {
+          if (source === 'built-in') return;
+          setPlaces((cur) => {
+            let changed = false;
+            const next = cur.map((p) => {
+              const s = schools.find((x) => x.code === p.school.code);
+              if (!s || layoutOf(p.school.layout) === layoutOf(s.layout)) return p;
+              changed = true;
+              return { ...p, school: { ...p.school, layout: layoutOf(s.layout) } };
+            });
+            if (!changed) return cur;
+            const a = placeRef.current ? placeKey(placeRef.current) : active;
+            persist(next, next.some((p) => placeKey(p) === a) ? a : null);
+            return next;
+          });
+        })
+        .catch(() => null);
     })();
   }, []);
 
@@ -177,7 +206,6 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     placeRef.current = place;
   }, [place]);
 
-  const persist = (list: Place[], active: string | null) => setJSON(PLACES_KEY, { active, list } satisfies SavedPlaces).catch(() => null);
 
   /**
    * Open another school. Its portal keeps its own sign-in (each portal has
@@ -248,6 +276,17 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     return p;
   }, []);
 
+  const setMenuPaths = useCallback((schoolCode: string, paths: string[]) => {
+    const clean = paths.filter((p) => typeof p === 'string' && p.startsWith('/')).slice(0, 200);
+    setMenus((cur) => {
+      if ((cur[schoolCode] || []).join('|') === clean.join('|')) return cur;
+      const next = { ...cur, [schoolCode]: clean };
+      setJSON(MENUS_KEY, next).catch(() => null);
+      return next;
+    });
+  }, []);
+  const menuPaths = place ? (menus[place.school.code] ?? null) : null;
+
   const send = useCallback((c: Command) => {
     listeners.current.forEach((fn) => fn(c));
   }, []);
@@ -263,10 +302,10 @@ export function ShellProvider({ children }: { children: ReactNode }) {
     () => ({
       ready, hadSession, place, places, choosePlace, removePlace, changePlace, pickerSchool, previousPlace, restorePlace, signedInBefore, setPendingPath, takePendingPath,
       user, path, locked, biometricAvailable, biometricEnabled, dark, setDark,
-      setUser, setPath, unlock, setBiometricEnabled, send, onCommand,
+      setUser, setPath, unlock, setBiometricEnabled, send, onCommand, menuPaths, setMenuPaths,
     }),
     [ready, hadSession, place, places, choosePlace, removePlace, changePlace, pickerSchool, previousPlace, restorePlace, signedInBefore, setPendingPath, takePendingPath,
-      user, path, locked, biometricAvailable, biometricEnabled, dark, setUser, unlock, setBiometricEnabled, send, onCommand],
+      user, path, locked, biometricAvailable, biometricEnabled, dark, setUser, unlock, setBiometricEnabled, send, onCommand, menuPaths, setMenuPaths],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

@@ -64,6 +64,7 @@ function Root() {
         <Stack.Screen name="modules" options={{ title: 'Modules', presentation: 'modal' }} />
         <Stack.Screen name="more" options={{ title: 'More', presentation: 'modal' }} />
         <Stack.Screen name="schools" options={{ title: 'My schools', presentation: 'modal' }} />
+        <Stack.Screen name="social-links" options={{ title: 'School social links', presentation: 'modal' }} />
       </Stack>
       </ThemeProvider>
       {locked ? <LockScreen /> : null}
