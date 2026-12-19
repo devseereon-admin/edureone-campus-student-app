@@ -45,6 +45,15 @@ on:
         type: choice
         options: [staging, live]
         default: staging
+      store_release:
+        description: "Send to the App Store (review) and Google Play (production). Live builds only. 'check only' builds nothing and lists what each store has. 'submit existing build' sends an already uploaded iOS build (version + build number above) to App Review."
+        type: choice
+        options: ["no", "yes", "check only", "submit existing build"]
+        default: "no"
+      release_notes:
+        description: "What's new (App Store and Google Play), when sending to the stores"
+        required: false
+        default: "Cleaner screens for phones and general improvements."
 
 permissions:
   contents: read
@@ -76,8 +85,15 @@ defaults:
 jobs:
   checks:
     name: Typecheck + lint
+    if: ${{ github.event.inputs.store_release != 'check only' && github.event.inputs.store_release != 'submit existing build' }}
     runs-on: ubuntu-latest
     steps:
+      - name: Store builds use the live sites
+        if: ${{ github.event.inputs.store_release == 'yes' && github.event.inputs.target != 'live' }}
+        working-directory: .
+        run: |
+          echo "::error::Sending to the App Store / Google Play needs target 'live' (TestFlight-only builds use staging)."
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: teacher-app/package-lock.json }
@@ -219,22 +235,25 @@ jobs:
     name: iOS
     needs: checks
     if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.ios == 'true' }}
-    runs-on: macos-26
+    runs-on: xcode-27
     env:
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: "${{ env.NODE_VERSION }}", cache: npm, cache-dependency-path: teacher-app/package-lock.json }
-      # Expo SDK 58's expo-modules-jsi needs a newer Swift compiler than the
-      # macos-15 image has (Xcode 26.2/26.3 fail with "sending 'slot' risks
-      # causing data races"), so use the newest Xcode on the macos-26 image.
+      # Apple wants App Store builds made with the iOS 27 SDK (Xcode 27), so
+      # the iOS job runs on GitHub's Xcode 27 image (macOS 27) and picks its
+      # newest released Xcode (never a beta).
       - name: Select Xcode
         run: |
           ls -d /Applications/Xcode_*.app
-          X=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
+          X=$(ls -d /Applications/Xcode_[0-9]*.app | grep -viE "beta|release_candidate|_rc" | sort -V | tail -1)
+          [ -n "$X" ] || X=$(xcode-select -p | sed "s#/Contents/Developer##")
           sudo xcode-select -s "$X"
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          command -v pod >/dev/null || sudo gem install cocoapods --no-document
       - run: npm ci
 
       - name: Firebase config (iOS push)
@@ -424,3 +443,80 @@ jobs:
           name: teacher-ios-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
           path: teacher-app/out-ipa/*.ipa
           if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Store release (Run workflow with target "live" and store_release "yes").
+  #   App Store: the build uploaded by the iOS job is put on the App Store
+  #     version and sent to App Review (you press Release after approval).
+  #   Google Play: the AAB goes to the production track (Google reviews it).
+  #     Needs secret PLAY_SERVICE_ACCOUNT_JSON (service account with release
+  #     rights on the app in Play Console).
+  # ---------------------------------------------------------------------------
+  app-store:
+    name: App Store review
+    needs: ios
+    if: ${{ always() && ((github.event.inputs.store_release == 'yes' && github.event.inputs.target == 'live' && github.event.inputs.store_build == 'true' && needs.ios.result == 'success') || github.event.inputs.store_release == 'submit existing build') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: Submit to App Review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          WHATS_NEW: ${{ github.event.inputs.release_notes }}
+          RELEASE_TYPE: MANUAL
+        run: node .github/scripts/app-store.mjs submit "$APP_BUNDLE_ID" "$APP_VERSION" "$APP_BUILD_NUMBER"
+
+  google-play:
+    name: Google Play
+    needs: android
+    if: ${{ github.event.inputs.store_release == 'yes' && github.event.inputs.target == 'live' && github.event.inputs.store_build == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - uses: actions/download-artifact@v4
+        with:
+          name: teacher-android-${{ env.APP_VERSION }}-${{ env.APP_BUILD_NUMBER }}
+          path: aab
+      - name: Upload to Google Play (production)
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          RELEASE_NOTES: ${{ github.event.inputs.release_notes }}
+        run: node .github/scripts/google-play.mjs upload "$APP_BUNDLE_ID" aab/*.aab production "$APP_VERSION ($APP_BUILD_NUMBER)"
+
+  store-status:
+    name: Store status
+    if: ${{ github.event.inputs.store_release == 'check only' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ env.NODE_VERSION }}" }
+      - name: App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: node .github/scripts/app-store.mjs status "$APP_BUNDLE_ID"
+      - name: Google Play
+        if: ${{ always() }}
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -z "$PLAY_SERVICE_ACCOUNT_JSON" ]; then echo "::warning::PLAY_SERVICE_ACCOUNT_JSON secret not set: Google Play not checked."; exit 0; fi
+          node .github/scripts/google-play.mjs status "$APP_BUNDLE_ID"

@@ -10,7 +10,7 @@ import * as Print from 'expo-print';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Keyboard, Platform, Pressable, StyleSheet, Text, View, AppState } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -79,6 +79,8 @@ export default function Home() {
   return <Portal key={placeKey(shell.place)} place={shell.place} />;
 }
 
+const insetScript = (top: number) => `window.__edureoneInsets && window.__edureoneInsets(${Math.round(top)}); true;`;
+
 function Portal({ place }: { place: Place }) {
   const shell = useShell();
   const { setUser, setPath, onCommand, setDark, dark, setMenu } = shell;
@@ -98,9 +100,11 @@ function Portal({ place }: { place: Place }) {
         // The portal shows this branch's data (it is selected like the web's institute selector).
         institute: place.branch?.institute,
         api: place.school.api,
+        top: insets.top,
         // iPhone: swipe from the left edge goes back (the app's own page list).
         edgeBack: Platform.OS === 'ios',
       }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- insets.top only seeds the first page; the effect below keeps it current.
     [WEB_ORIGIN, place.school.name, place.school.shortName, place.branch?.name, place.school.logo, place.branch?.institute, place.school.api],
   );
   // A side menu, popup or sheet is covering the page: hide the tab bar.
@@ -272,9 +276,30 @@ function Portal({ place }: { place: Place }) {
     [setPath, WEB_ORIGIN],
   );
 
+  // Back to the front: the page checks for a new portal version (and reloads
+  // after a long break) so features the school adds show up without a manual refresh.
+  useEffect(() => {
+    let since = 0;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        const away = since ? Date.now() - since : 0;
+        since = 0;
+        web.current?.injectJavaScript(`window.__edureoneResume && window.__edureoneResume(${away}); true;`);
+      } else if (!since) since = Date.now();
+    });
+    return () => sub.remove();
+  }, []);
+
+  const topRef = useRef(insets.top);
+  useEffect(() => {
+    topRef.current = insets.top;
+    web.current?.injectJavaScript(insetScript(insets.top));
+  }, [insets.top]);
+
   const onLoadEnd = useCallback(() => {
     setLoading(false);
     web.current?.injectJavaScript(reserveScript(reserveRef.current));
+    web.current?.injectJavaScript(insetScript(topRef.current));
     if (!loadedOnce.current) {
       loadedOnce.current = true;
       setLoaded(true);
@@ -299,7 +324,9 @@ function Portal({ place }: { place: Place }) {
   const tabWidth = pillWidth > 0 ? (pillWidth - PILL_PAD * 2) / TABS.length : 0;
 
   return (
-    <View style={{ flex: 1, backgroundColor: bg, paddingTop: insets.top, paddingBottom: keyboard }}>
+    // Full screen: the page is drawn under the status bar / notch / punch hole /
+    // Dynamic Island and pads its own content by --eapp-top (see bridge.ts).
+    <View style={{ flex: 1, backgroundColor: bg, paddingBottom: keyboard }}>
       <StatusBar style={dark ? 'light' : 'dark'} />
       {progress > 0 && progress < 1 && loaded ? (
         <View style={[styles.progress, { top: insets.top, width: `${Math.round(progress * 100)}%` }]} />
@@ -310,6 +337,8 @@ function Portal({ place }: { place: Place }) {
         style={{ flex: 1 }}
         originWhitelist={['*']}
         injectedJavaScriptBeforeContentLoaded={INJECTED}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustContentInsets={false}
         onMessage={onMessage}
         onShouldStartLoadWithRequest={onShouldStart}
         onNavigationStateChange={onNavState}

@@ -28,6 +28,8 @@
  * It never changes what the portal does in a normal browser.
  */
 
+import { STAFF_UI_CSS } from './bridge-staff-ui';
+
 export type BridgeMessage =
   | { type: 'route'; path: string; title?: string; canBack?: boolean }
   | { type: 'session'; token: string | null; institute?: string | null; name?: string | null; role?: string | null }
@@ -87,12 +89,31 @@ export type ShellBrand = {
   institute?: string;
   /** The school's API base (…/api/v1), for selecting that institute. */
   api?: string;
+  /** Height (px) of the status bar / notch / punch hole / Dynamic Island area the page is drawn under. */
+  top?: number;
 };
 
 export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {}) => `(function () {
   if (window.__edureoneShell) return;
   if (${JSON.stringify(portalOrigin)} && location.origin !== ${JSON.stringify(portalOrigin)}) return;
   window.__edureoneShell = { version: 1 };
+  // Full-screen app: the page is drawn under the status bar, notch, punch hole
+  // or Dynamic Island. --eapp-top is that area's height; bars and headers pad
+  // their content by it, so nothing sits under the cut-out.
+  // Kept in its own <style> (the portal rewrites <html style> for its theme).
+  var insetTop = 0;
+  window.__edureoneInsets = function (top) {
+    if (top != null) insetTop = Math.max(0, Math.round(top || 0));
+    try {
+      var root = document.head || document.documentElement;
+      if (!root) return;
+      var st = document.getElementById("edureone-insets");
+      if (!st) { st = document.createElement("style"); st.id = "edureone-insets"; root.appendChild(st); }
+      st.textContent = ":root{--eapp-top:" + insetTop + "px}";
+    } catch (e) {}
+  };
+  window.__edureoneInsets(${JSON.stringify(brand.top || 0)});
+  document.addEventListener("DOMContentLoaded", function () { window.__edureoneInsets(); });
   var post = function (msg) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) {}
   };
@@ -102,8 +123,17 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   // safe-area padding would add a second, empty strip at the top. Pages also
   // leave room at the bottom for the floating tab bar (--edureone-tabbar).
   var css = ".app-bottom-nav{display:none!important}" +
-    "html.in-edureone-app .app-topbar{padding-top:0!important;height:3.5rem!important}" +
-    "html.in-edureone-app .app-mobile-sidebar{padding-top:0!important;padding-bottom:0!important}" +
+    // Full screen: the top bar's background reaches behind the status bar /
+    // notch, its content starts below it (--eapp-top); pages without a top bar,
+    // side panels and top toasts move down the same way.
+    "html.in-edureone-app .app-topbar{padding-top:var(--eapp-top,0px)!important;height:calc(3.5rem + var(--eapp-top,0px))!important;box-sizing:border-box!important}" +
+    // The portal sets these with !important inside its "base" layer, which beats
+    // any unlayered !important; joining that layer with a stronger selector wins.
+    "@layer base{html.in-edureone-app .app-mobile-sidebar{padding-top:var(--eapp-top,0px)!important;padding-bottom:0!important}}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)){padding-top:var(--eapp-top,0px)}" +
+    "html.in-edureone-app body:not(:has(.app-topbar)) .min-h-screen{min-height:calc(100vh - var(--eapp-top,0px))!important}" +
+    "html.in-edureone-app [role=dialog].inset-y-0:not(.app-mobile-sidebar),html.in-edureone-app [role=dialog].inset-x-0.top-0{padding-top:calc(var(--eapp-top,0px) + 1rem)!important}" +
+    "html.in-edureone-app [data-sonner-toaster][data-y-position=top]{top:calc(var(--eapp-top,0px) + 12px)!important}" +
     "html.in-edureone-app main{padding-bottom:calc(var(--edureone-tabbar,0px) + 12px)!important}" +
     "html.in-edureone-app body{-webkit-tap-highlight-color:transparent;overscroll-behavior-y:none}" +
     // Staff pages on a phone: never sideways scrolling. Wide tables become
@@ -113,7 +143,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app main .flex.items-center.justify-between:not(.rounded-xl *):not(.app-topbar *){flex-wrap:wrap;row-gap:.5rem}" +
     "html.in-edureone-app main .flex.items-center.gap-2:not(.rounded-xl .rounded-xl *),html.in-edureone-app main .flex.items-center.gap-3:not(.rounded-xl .rounded-xl *){flex-wrap:wrap}" +
     "html.in-edureone-app main input,html.in-edureone-app main select,html.in-edureone-app main button[role=combobox]{max-width:100%}" +
-    "html.in-edureone-app [role=dialog]:not(.app-mobile-sidebar){max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - 24px)!important;overflow-y:auto!important}" +
+    "html.in-edureone-app [role=dialog]:not(.app-mobile-sidebar){max-width:calc(100vw - 16px)!important;max-height:calc(100dvh - var(--eapp-top,0px) - 24px)!important;overflow-y:auto!important}" +
     // Grid cells may shrink, and big numbers (totals, amounts) wrap instead of overlapping.
     "html.in-edureone-app main .grid>*{min-width:0}" +
     // Phone-sized padding inside cards, and cards inside cards keep a visible edge.
@@ -141,10 +171,15 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app main [class*='group-hover:opacity-100'],html.in-edureone-app main [class*='group-hover:flex'],html.in-edureone-app main [class*='group-hover:visible']{opacity:1!important;visibility:visible!important}" +
     "html.in-edureone-app main .hidden[class*='group-hover:flex']{display:flex!important}" +
     // Tabs that would need two lines become one "choose" button with a list.
-    ".tsel{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:44px;padding:8px 14px;margin:2px 0 10px;border-radius:12px;" +
-      "border:1px solid var(--border);background:var(--card);color:var(--foreground);font:inherit;font-size:15px;font-weight:600;text-align:left}" +
-    ".tsel small{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted-foreground)}" +
-    ".tsel svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.7}" +
+    // Stays in sight under the top bar while the page scrolls, so the person always sees which part is open.
+    ".tsel{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:8px 10px 8px 14px;margin:4px 0 12px;border-radius:14px;" +
+      "position:sticky;top:calc(3.5rem + var(--eapp-top,0px) + 8px);z-index:15;" +
+      "border:1.5px solid color-mix(in oklch,var(--primary) 55%,transparent);background:color-mix(in oklch,var(--primary) 9%,var(--card));" +
+      "box-shadow:0 6px 18px -8px color-mix(in oklch,var(--primary) 45%,transparent);color:var(--foreground);font:inherit;font-size:16px;font-weight:700;text-align:left}" +
+    ".tsel small{display:block;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--primary)}" +
+    ".tsel svg{width:18px;height:18px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}" +
+    ".tsel::after{content:'Switch';order:2;flex:0 0 auto;font-size:12px;font-weight:700;padding:6px 10px;border-radius:999px;background:var(--primary);color:var(--primary-foreground)}" +
+    ".tsel>svg{order:3;display:none}" +
     ".edureone-sheet .es-list{display:flex;flex-direction:column;gap:6px}" +
     ".edureone-sheet .es-list button{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--border);" +
       "background:var(--background);color:var(--foreground);font:inherit;font-size:15px;font-weight:600;text-align:left}" +
@@ -154,7 +189,16 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       "background:color-mix(in oklch,var(--background) 92%,transparent);color:var(--foreground);font-size:15px;font-weight:600}" +
     ".edureone-busy i{width:34px;height:34px;border-radius:50%;border:3px solid var(--border);border-top-color:var(--primary);animation:edureone-spin .8s linear infinite}" +
     "@keyframes edureone-spin{to{transform:rotate(360deg)}}" +
-    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show{display:flex!important;min-width:0!important;max-width:44vw;flex:0 1 auto}" +
+    // The portal's institute picker (super admin, no branch chosen in the app):
+    // it takes the logo's place and its name is cut with "..." so it never runs
+    // into the academic year pill.
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show{display:flex!important;min-width:0!important;max-width:none!important;flex:1 1 auto!important;" +
+      "height:2.25rem!important;padding:0 .625rem!important;gap:6px!important;overflow:hidden!important;font-size:12.5px!important;text-transform:none!important;border-radius:10px!important}" +
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show>span{min-width:0;overflow:hidden!important;text-overflow:ellipsis;white-space:nowrap!important;display:block!important;text-transform:none!important}" +
+    "html.in-edureone-app .app-topbar button[role=combobox].edureone-show>svg{flex:0 0 auto}" +
+    "html.eapp-picker.in-edureone-app #edureone-brand{display:none!important}" +
+    "html.in-edureone-app .app-topbar>.ml-auto{flex-wrap:nowrap!important}" +
+    "html.eapp-picker.in-edureone-app .app-topbar>.ml-auto{flex:1 1 auto!important;min-width:0!important;justify-content:flex-end}" +
     ".edureone-note{position:fixed;left:12px;right:12px;bottom:calc(var(--edureone-tabbar,0px) + 12px);z-index:2147483001;padding:12px 14px;border-radius:14px;" +
       "background:var(--foreground);color:var(--background);font-size:13.5px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.25)}" +
     // Staff app: the "Student login" link stays on the website and student app.
@@ -211,8 +255,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     "html.in-edureone-app .app-topbar [data-sidebar=trigger] svg{width:24px!important;height:24px!important}" +
     // Menus (profile etc.): a dropdown pinned under the top bar at the right,
     // so it never opens above the screen when the page is scrolled.
-    "html.in-edureone-app [data-radix-popper-content-wrapper]:has(>[role=menu]){position:fixed!important;transform:none!important;top:calc(3.5rem + 6px)!important;right:10px!important;left:auto!important;bottom:auto!important;z-index:2147482000!important}" +
-    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:min(17rem,calc(100vw - 20px))!important;max-height:calc(100vh - 5rem)!important;border-radius:16px!important;" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]:has(>[role=menu]){position:fixed!important;transform:none!important;top:calc(3.5rem + var(--eapp-top,0px) + 6px)!important;right:10px!important;left:auto!important;bottom:auto!important;z-index:2147482000!important}" +
+    "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu]{width:min(17rem,calc(100vw - 20px))!important;max-height:calc(100vh - 5rem - var(--eapp-top,0px))!important;border-radius:16px!important;" +
       "padding:6px!important;box-shadow:0 12px 40px rgba(10,14,28,.22),0 0 0 1px rgba(28,37,64,.06)!important}" +
     "html.in-edureone-app [data-radix-popper-content-wrapper]>[role=menu] [role=menuitem]{min-height:44px;font-size:15px!important;border-radius:10px}" +
     // Dashboard: Quick access tiles (the person's own modules), then Overview.
@@ -344,7 +388,8 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     ".edureone-confirm .ec-actions{flex-direction:row-reverse}.edureone-confirm .ec-actions button{flex:1}" +
     "@keyframes edureone-fade{from{opacity:0}to{opacity:1}}" +
     "@keyframes edureone-up{from{transform:translateY(100%)}to{transform:none}}" +
-    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}";
+    "@keyframes edureone-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}" +
+    ${JSON.stringify(STAFF_UI_CSS)};
   var addStyle = function () {
     if (!document.head || document.getElementById("edureone-shell-css")) return;
     var s = document.createElement("style");
@@ -382,12 +427,30 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var textOf = function (n) { return ((n && n.textContent) || "").replace(/\\s+/g, " ").trim(); };
   // A table cell made of separate parts ("WITHDRAWN" + "on 29 Nov") keeps a space between them.
+  var ownText = function (n) {
+    var own = "";
+    for (var i = 0; i < n.childNodes.length; i++) if (n.childNodes[i].nodeType === 3) own += n.childNodes[i].textContent;
+    return own.trim();
+  };
+  // Goes down through single wrappers (<div><div class=flex>chips</div></div>).
+  var inner = function (n) {
+    while (n && n.children.length === 1 && !ownText(n) && n.children[0].tagName !== "BUTTON") n = n.children[0];
+    return n;
+  };
+  // Chips ("Accounts Coordinator", "MPS Coordinator") are joined with commas,
+  // stacked lines (one per school) with line breaks, other parts with a space.
+  var cellInfo = function (n) {
+    n = inner(n);
+    var kids = Array.prototype.filter.call(n.children, function (k) { return textOf(k); });
+    if (kids.length < 2 || ownText(n)) return { kind: "text", parts: [textOf(n)] };
+    var chips = kids.every(function (k) { return /rounded|badge|border/.test(String(k.className)) && k.tagName === "SPAN"; }) || /flex-wrap/.test(String(n.className));
+    var stacked = /flex-col|space-y|grid/.test(String(n.className)) || kids.every(function (k) { return /^(DIV|P|LI)$/.test(k.tagName); });
+    return { kind: chips ? "chips" : stacked ? "lines" : "text", parts: kids.map(textOf) };
+  };
   var cellText = function (n) {
     if (!n) return "";
-    var kids = n.children, own = "";
-    for (var i = 0; i < n.childNodes.length; i++) if (n.childNodes[i].nodeType === 3) own += n.childNodes[i].textContent;
-    if (kids.length < 2 || own.trim()) return textOf(n);
-    return Array.prototype.map.call(kids, textOf).filter(Boolean).join(" ");
+    var c = cellInfo(n);
+    return c.parts.join(c.kind === "chips" ? ", " : c.kind === "lines" ? "\\n" : " ");
   };
 
   /* ---- top bar: the school's logo and name ---- */
@@ -786,7 +849,72 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     if (text != null) n.textContent = text;
     return n;
   };
-  var renderTable = function (table, host) {
+  // A cell that holds a small list (e.g. "Components & Status": one line per
+  // fee component) is shown as a compact list inside the card.
+  var listRows = function (cell) {
+    var wrap = cell.firstElementChild;
+    if (!wrap || cell.children.length !== 1 || wrap.children.length < 2) return null;
+    var out = [];
+    for (var i = 0; i < wrap.children.length; i++) {
+      var r = wrap.children[i];
+      if (r.children.length < 2) return null;
+      out.push(Array.prototype.map.call(r.children, textOf).filter(Boolean));
+    }
+    return out;
+  };
+  var MONEY = /^(₹|rs\\.?|inr)\\s?[\\d,.]+\\s*(l|cr|k)?$|^-?[\\d,]+\\.\\d\\d$/i;
+  var STATUS_WORD = /^(paid|pending|partial|overdue|due|unpaid|active|inactive|waived|cancelled|present|absent|approved|rejected)$/i;
+  // The website opens a row's details as an extra row under it. On the phone
+  // they come up as a popup; closing it closes the row on the website too.
+  var detailSheet = function (row, cell, heads) {
+    var key = textOf(row).slice(0, 80);
+    if (cell.__etShown === key) return;
+    cell.__etShown = key;
+    closeSheet();
+    var wrap = el("div", "edureone-sheet es-detail");
+    var panel = el("div", "es-panel");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+    panel.appendChild(el("div", "es-grab"));
+    var head = el("div", "es-head");
+    var ttl = el("div", "es-ttl");
+    var tIn = null;
+    for (var i = 0; i < row.cells.length && !tIn; i++) {
+      var c = inner(row.cells[i]);
+      if (c && textOf(c).length > 3 && !c.querySelector("button") && c.tagName !== "BUTTON") tIn = c;
+    }
+    var tk = tIn ? Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }) : [];
+    ttl.appendChild(el("b", "", textOf(tk[0] || tIn) || "Details"));
+    if (tk[1]) ttl.appendChild(el("small", "", textOf(tk[1])));
+    head.appendChild(ttl);
+    var x = el("button", "es-x", "\u00d7"); x.type = "button"; x.setAttribute("aria-label", "Close");
+    head.appendChild(x);
+    panel.appendChild(head);
+    var body = el("div", "es-dbody");
+    Array.prototype.forEach.call(cell.children, function (n) {
+      var cl = n.cloneNode(true);
+      cl.querySelectorAll("[id]").forEach(function (k) { k.removeAttribute("id"); });
+      body.appendChild(cl);
+    });
+    panel.appendChild(body);
+    wrap.appendChild(panel);
+    var toggle = row.querySelector("button[aria-expanded=true]");
+    var shownAt = Date.now();
+    var close = function () {
+      closeSheet();
+      if (toggle && toggle.isConnected && toggle.getAttribute("aria-expanded") === "true") toggle.click();
+      cell.__etShown = "";
+    };
+    wrap.addEventListener("click", function (e) {
+      e.stopPropagation();
+      if (Date.now() - shownAt < 400) return;
+      if (e.target === wrap || e.target === x) close();
+    });
+    guardLayer(wrap);
+    document.body.appendChild(wrap);
+    schedule();
+  };
+  var renderTable = function (table, host, inDialog) {
     var heads = Array.prototype.map.call(table.querySelectorAll("thead th"), textOf);
     var rows = table.querySelectorAll("tbody tr");
     var sig = heads.join("|") + "#" + Array.prototype.map.call(rows, function (r) {
@@ -795,21 +923,28 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     }).join("#") + (isChecked(checkboxIn(table.querySelector("thead"))) ? "A" : "");
     var box = table.__etBox;
     if (!box || !box.isConnected) {
-      box = el("div", "et-list");
+      box = el("div", "et-list" + (inDialog ? " et-dialog" : ""));
       box.__src = table;
+      box.__open = {};
       table.__etBox = box;
       host.parentNode.insertBefore(box, host);
     }
     if (box.getAttribute("data-sig") === sig) return;
     box.setAttribute("data-sig", sig);
     box.innerHTML = "";
-    var find = function (re) { for (var i = 0; i < heads.length; i++) if (re.test(heads[i])) return i; return -1; };
-    var titleCol = find(/component|fee head|particular|title|subject|description|reason|item|purpose|account|book|name/i);
-    var amtCol = find(/due|balance|payable|net|amount/i);
-    if (amtCol < 0) amtCol = find(/total|paid|fee$|credit|debit|fine/i);
-    var statusCol = find(/status/i);
+    var find = function (re, not) { for (var i = 0; i < heads.length; i++) if (re.test(heads[i]) && !(not && not.test(heads[i]))) return i; return -1; };
+    var skip = function (i) { return /^(#|s\\.?\\s?no\\.?|sl\\.?\\s?no\\.?|sr\\.?\\s?no\\.?)$/i.test(heads[i] || ""); };
+    // The card's title: the person or thing the row is about.
+    var titleCol = find(/^(student|student name|name|full name|employee|staff|teacher|title|institute name|book|item)$/i);
+    if (titleCol < 0) titleCol = find(/student|name|component|fee head|particular|title|subject|description|reason|item|purpose|account|book/i, /\\b(no|number|id|code)\\b|&|father|mother|guardian/i);
+    // The amount that matters most: what is still owed, else the amount.
+    var amtCol = find(/balance|outstanding|payable|^due|due amount|net/i, /&|date|day/i);
+    if (amtCol < 0) amtCol = find(/amount/i, /&/);
+    if (amtCol < 0) amtCol = find(/total|paid|fee$|credit|debit|fine/i, /&|date/i);
+    var statusCol = find(/^(status|payment status|fee status)$/i);
+    if (statusCol < 0) statusCol = find(/status/i, /&|component/i);
     var subCols = [];
-    heads.forEach(function (h, i) { if (/month|date|period|term|instal|day|time|pass no/i.test(h) && i !== titleCol) subCols.push(i); });
+    heads.forEach(function (h, i) { if (/month|date|period|term|instal|day|time|pass no/i.test(h) && i !== titleCol && i !== amtCol) subCols.push(i); });
     var allCb = checkboxIn(table.querySelector("thead"));
     if (allCb) {
       var bar = el("div", "et-bar" + (isChecked(allCb) ? " et-sel" : ""));
@@ -818,9 +953,14 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
       bar.addEventListener("click", function () { allCb.click(); setTimeout(schedule, 60); });
       box.appendChild(bar);
     }
-    Array.prototype.forEach.call(rows, function (r) {
+    Array.prototype.forEach.call(rows, function (r, rowIndex) {
       var cells = r.cells;
       if (!cells || cells.length < 2) {
+        // An opened row's details ("Show what X can do") come up as a popup.
+        if (rowIndex > 0 && rows[rowIndex - 1].cells.length >= 2 && cells[0] && cells[0].children.length) {
+          detailSheet(rows[rowIndex - 1], cells[0], heads);
+          return;
+        }
         if (textOf(r)) box.appendChild(el("div", "et-empty", textOf(r)));
         return;
       }
@@ -834,7 +974,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           cb.click();
           setTimeout(schedule, 60);
         });
-      } else {
+      } else if (!inDialog) {
         // Rows that open something on the website (e.g. a gate pass) do the same here.
         // A row with a link (e.g. a student's name) opens that page; otherwise the row's own click.
         card.addEventListener("click", function (e) {
@@ -844,17 +984,38 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           else r.click();
         });
       }
-      var main = el("div", "et-main"), side = el("div", "et-side");
+      var main = el("div", "et-main"), head = el("div", "et-head"), titles = el("div", "et-titles"), side = el("div", "et-side");
       var used = {}, tCol = titleCol;
-      if (tCol < 0 || !textOf(cells[tCol])) {
-        for (var i = 0; i < cells.length; i++) if (!checkboxIn(cells[i]) && textOf(cells[i]) && i !== amtCol && i !== statusCol) { tCol = i; break; }
+      if (tCol < 0 || !cells[tCol] || !textOf(cells[tCol])) {
+        tCol = -1;
+        for (var i = 0; i < cells.length; i++) if (!skip(i) && !checkboxIn(cells[i]) && textOf(cells[i]) && i !== amtCol && i !== statusCol && !listRows(cells[i])) { tCol = i; break; }
       }
       used[tCol] = 1;
-      main.appendChild(el("div", "et-title", textOf(cells[tCol]) || "—"));
-      var sub = [];
+      // "Kabir Jena" + "MPS/2027/10238" in one cell: name as the title, number below it.
+      var tCell = cells[tCol], sub = [], tIn = inner(tCell), tKids = tIn ? Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }) : [];
+      // A name that is itself a button (opens the person's details) makes the whole card open it.
+      var nameBtn = tIn && tIn.tagName === "BUTTON" ? tIn : null;
+      if (nameBtn) { tIn = inner(nameBtn); tKids = Array.prototype.filter.call(tIn.children, function (k) { return textOf(k); }); }
+      if (!nameBtn && tKids.length >= 2 && tKids[0].tagName === "BUTTON" && tIn.querySelectorAll("button").length === 1) nameBtn = tKids[0];
+      if (tIn && tKids.length >= 2 && !ownText(tIn) && (!tIn.querySelector("button") || nameBtn === tKids[0])) {
+        titles.appendChild(el("div", "et-title", textOf(tKids[0]) || "—"));
+        for (var k2 = 1; k2 < tKids.length; k2++) sub.push(textOf(tKids[k2]));
+      } else {
+        titles.appendChild(el("div", "et-title", textOf(tCell) || "—"));
+      }
+      var titleText = textOf(tCell);
+      if (!nameBtn && tCell) tCell.querySelectorAll("button").forEach(function (b) { if (textOf(b) && titleText.indexOf(textOf(b)) === 0) nameBtn = b; });
+      if (nameBtn && !cb && !inDialog) {
+        card.addEventListener("click", function (e) { if (!e.target.closest("button")) { e.stopImmediatePropagation(); pressButton(nameBtn); } }, true);
+      }
       subCols.forEach(function (i) { if (cells[i] && textOf(cells[i]) && !used[i]) { sub.push(textOf(cells[i])); used[i] = 1; } });
-      if (sub.length) main.appendChild(el("div", "et-sub", sub.join(" · ")));
-      if (amtCol >= 0 && cells[amtCol]) { side.appendChild(el("div", "et-amt", textOf(cells[amtCol]))); used[amtCol] = 1; }
+      if (sub.length) titles.appendChild(el("div", "et-sub", sub.join(" · ")));
+      if (amtCol >= 0 && cells[amtCol] && textOf(cells[amtCol])) {
+        var amt = el("div", "et-amt", textOf(cells[amtCol]));
+        if (heads[amtCol] && !/^amount$/i.test(heads[amtCol])) amt.insertBefore(el("small", "", heads[amtCol]), amt.firstChild);
+        side.appendChild(amt);
+        used[amtCol] = 1;
+      }
       if (statusCol >= 0 && cells[statusCol] && textOf(cells[statusCol])) {
         var sc = cells[statusCol], st = textOf(sc), stNote = "";
         if (sc.children.length > 1) {
@@ -865,34 +1026,84 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
         if (stNote) side.appendChild(el("div", "et-note", stNote));
         used[statusCol] = 1;
       }
-      var extra = el("div", "et-extra"), btns = el("div", "et-btns");
+      head.appendChild(titles);
+      if (side.childNodes.length) head.appendChild(side);
+      main.appendChild(head);
+      var grid = el("div", "et-grid"), lists = [], btns = el("div", "et-btns");
       for (var j = 0; j < cells.length; j++) {
         var cell = cells[j];
         cell.querySelectorAll("button:not([role=checkbox])").forEach(function (bt) {
           var label = textOf(bt) || bt.getAttribute("title") || bt.getAttribute("aria-label") || iconLabel(bt);
-          if (!label) return;
+          if (!label || bt === nameBtn) return;
           var b = el("button", "", label);
           b.type = "button";
           b.disabled = bt.disabled;
-          b.addEventListener("click", function (e) { e.stopPropagation(); bt.click(); });
+          b.addEventListener("click", function (e) { e.stopPropagation(); pressButton(bt); });
           btns.appendChild(b);
         });
-        if (used[j] || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
-        var item = el("span");
-        if (heads[j]) item.appendChild(el("span", "", heads[j] + " "));
-        item.appendChild(el("b", "", cellText(cell)));
-        extra.appendChild(item);
+        if (used[j] || skip(j) || checkboxIn(cell) || !textOf(cell) || cell.querySelector("button")) continue;
+        // A round avatar with initials ("A") says nothing on a card.
+        if (textOf(cell).length <= 3 && cell.querySelector(".rounded-full") && !heads[j]) continue;
+        var lr = listRows(cell);
+        if (lr) { lists.push({ head: heads[j], rows: lr }); continue; }
+        var item = el("div"), info = cellInfo(cell);
+        item.appendChild(el("span", "", heads[j] || ""));
+        if (info.kind === "chips") {
+          var chipBox = el("b", "et-chips");
+          info.parts.forEach(function (p) { chipBox.appendChild(el("i", "et-chip", p)); });
+          item.appendChild(chipBox);
+        } else item.appendChild(el("b", "", cellText(cell)));
+        if (cellText(cell).length > 22) item.className = "et-wide";
+        grid.appendChild(item);
       }
-      if (extra.childNodes.length) main.appendChild(extra);
+      if (grid.childNodes.length) main.appendChild(grid);
+      lists.forEach(function (L, li) {
+        var wrap = el("div", "et-sublist"), key = rowIndex + ":" + li, open = !!box.__open[key], SHOW = 3;
+        if (L.head) wrap.appendChild(el("div", "et-shead", L.head));
+        L.rows.forEach(function (parts, n) {
+          if (!open && n >= SHOW) return;
+          var row = el("div", "et-srow"), name = [], money = "", pill = "";
+          parts.forEach(function (p) { if (!money && MONEY.test(p)) money = p; else if (!pill && STATUS_WORD.test(p)) pill = p; else name.push(p); });
+          row.appendChild(el("span", "", name.join(" · ") || "—"));
+          if (pill) row.appendChild(el("span", "et-pill " + pillTone(pill), pill));
+          if (money) row.appendChild(el("b", "", money));
+          wrap.appendChild(row);
+        });
+        if (L.rows.length > SHOW) {
+          var more = el("button", "et-more", open ? "Show less" : "Show all " + L.rows.length);
+          more.type = "button";
+          more.addEventListener("click", function (e) {
+            e.stopPropagation();
+            box.__open[key] = !open;
+            box.removeAttribute("data-sig");
+            renderTable(table, host, inDialog);
+          });
+          wrap.appendChild(more);
+        }
+        main.appendChild(wrap);
+      });
       if (btns.childNodes.length) main.appendChild(btns);
       card.appendChild(main);
-      if (side.childNodes.length) card.appendChild(side);
       box.appendChild(card);
     });
   };
+  // A row's own button. Menus ("...") open on pointer down, as a sheet at the bottom.
+  var pressButton = function (bt) {
+    if (bt.getAttribute("aria-haspopup") === "menu") {
+      document.documentElement.classList.add("edureone-rowmenu");
+      bt.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, button: 0, pointerType: "mouse" }));
+      var watch = function () {
+        if (bt.getAttribute("aria-expanded") === "true" || q("[role=menu]")) { setTimeout(watch, 300); return; }
+        document.documentElement.classList.remove("edureone-rowmenu");
+      };
+      setTimeout(watch, 400);
+      return;
+    }
+    bt.click();
+  };
   // Icon-only buttons (eye, pencil, bin...) get a word on the phone cards.
   var ICON_WORDS = [["eye", "View"], ["pencil", "Edit"], ["pen", "Edit"], ["trash", "Delete"], ["download", "Download"],
-    ["printer", "Print"], ["file-text", "Details"], ["send", "Send"], ["check", "Approve"], ["x", "Reject"], ["ban", "Block"]];
+    ["printer", "Print"], ["ellipsis", "Actions"], ["file-text", "Details"], ["send", "Send"], ["check", "Approve"], ["x", "Reject"], ["ban", "Block"]];
   var iconLabel = function (bt) {
     var svg = bt.querySelector("svg");
     var cls = svg ? String(svg.getAttribute("class") || "") : "";
@@ -900,10 +1111,10 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     return "";
   };
   var tableCards = function () {
-    var tables = document.querySelectorAll("main table");
+    var tables = document.querySelectorAll("main table, [role=dialog] table");
     for (var i = 0; i < tables.length; i++) {
       var t = tables[i];
-      if (t.closest("[role=dialog]")) continue;
+      var dlg = !!t.closest("[role=dialog]");
       var host = t.__etHost;
       if (!host || !host.isConnected) {
         // The scrolling box around the table (it may be a few levels up, e.g.
@@ -933,8 +1144,29 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
           if (/min-w-\\[/.test(mw.className)) mw.style.minWidth = "0";
         }
       }
-      renderTable(t, host);
+      renderTable(t, host, dlg);
     }
+  };
+
+  /* ---- "Quick actions" buttons: tiles with the icon above a sentence-case word ---- */
+  var quickActions = function () {
+    document.querySelectorAll("main .grid.grid-cols-2:not(.eq-acts)").forEach(function (g) {
+      var lab = g.previousElementSibling;
+      if (!lab || !/^quick actions$/i.test(textOf(lab))) return;
+      g.classList.add("eq-acts");
+      lab.classList.add("eq-acts-h");
+    });
+    document.querySelectorAll("main .eq-acts>button").forEach(function (b) {
+      for (var i = 0; i < b.childNodes.length; i++) {
+        var t = b.childNodes[i];
+        if (t.nodeType !== 3) continue;
+        var v = t.nodeValue || "";
+        if (v === v.toUpperCase() && /[A-Z]{2}/.test(v)) {
+          var w = v.toLowerCase().replace(/\\b(id|tc)\\b/g, function (m) { return m.toUpperCase(); });
+          t.nodeValue = w.charAt(0).toUpperCase() + w.slice(1);
+        }
+      }
+    });
   };
 
   /* ---- timetable: one day at a time ---- */
@@ -1318,10 +1550,14 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     var role = String(user.role_code || user.role || "").toUpperCase();
     var superAdmin = !!user.is_super_admin || role === "SUPER_ADMIN" || role === "SUPERADMIN";
     var list = document.querySelectorAll(".app-topbar button[role=combobox]");
+    var shown = false;
     for (var i = 0; i < list.length; i++) {
       if (/\\d{4}/.test(textOf(list[i]))) continue;
-      list[i].classList.toggle("edureone-show", superAdmin && (!current || current === "__all__"));
+      var on = superAdmin && (!current || current === "__all__");
+      list[i].classList.toggle("edureone-show", on);
+      shown = shown || on;
     }
+    document.documentElement.classList.toggle("eapp-picker", shown);
   };
   var ensureInstitute = function () {
     var want = brand.institute, api = brand.api;
@@ -1440,6 +1676,69 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     });
   };
 
+  /* ---- stay current: reload when the school deploys a new portal version ---- */
+  // A new module (e.g. a new sidebar entry) arrives as a new portal build. The
+  // page checks the live index.html on open, when the app comes back to the
+  // front and every 5 minutes; if its main script changed, the page reloads
+  // itself at a quiet moment (no typing, no popup or menu open).
+  (function () {
+    var KEY = "edureone.app.ver";
+    var mainOf = function (html) {
+      var m = /[/]assets[/]index-[A-Za-z0-9_-]+[.]js/.exec(html || "");
+      return m ? m[0] : "";
+    };
+    var current = function () {
+      var s = document.querySelector("script[type=module][src*='/assets/index-']");
+      return s ? mainOf(s.getAttribute("src")) : "";
+    };
+    var pending = "", last = 0, hiddenAt = 0;
+    var quiet = function () {
+      var a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+      if (document.querySelector("[role=dialog][data-state=open],[role=alertdialog],.edureone-sheet,.edureone-confirm")) return false;
+      return document.visibilityState === "visible";
+    };
+    var apply = function () {
+      if (!pending || !quiet()) return;
+      try {
+        if (sessionStorage.getItem(KEY) === pending) return; // tried once already; don't loop on a stale cache
+        sessionStorage.setItem(KEY, pending);
+      } catch (e) {}
+      location.reload();
+    };
+    var check = function () {
+      var now = Date.now();
+      if (now - last < 20000) { apply(); return; }
+      last = now;
+      var mine = current();
+      if (!mine || !window.fetch) return;
+      fetch(location.origin + "/?_v=" + now, { cache: "no-store", credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.text() : ""; })
+        .then(function (html) {
+          var live = mainOf(html);
+          if (live && live !== mine) { pending = live; apply(); }
+        })
+        .catch(function () {});
+    };
+    var resume = function (away) {
+      // Back after a long break: fresh page, so menus and data are current.
+      if (away > 30 * 60 * 1000 && quiet()) { location.reload(); return; }
+      last = 0;
+      check();
+    };
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+      if (hiddenAt) { var away = Date.now() - hiddenAt; hiddenAt = 0; resume(away); }
+    });
+    // The app tells the page when it returns to the front (Android WebViews
+    // don't always fire visibilitychange).
+    window.__edureoneResume = function (away) { hiddenAt = 0; resume(away || 0); };
+    setInterval(function () { if (document.visibilityState === "visible") check(); }, 5 * 60 * 1000);
+    setInterval(function () { if (pending) apply(); }, 15000);
+    if (document.readyState === "complete") setTimeout(check, 4000);
+    else window.addEventListener("load", function () { setTimeout(check, 4000); });
+  })();
+
   /* ---- tell the shell what covers the page, and light / dark ---- */
   var lastOverlay = null, lastDark = null;
   var bgColor = function () {
@@ -1454,7 +1753,17 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
   };
   var watch = function () {
     // While the menu is read out of sight it does not count as covering the page.
-    var overlay = !scanning && !!q(".app-mobile-sidebar[data-state=open],[role=dialog][data-state=open],[role=alertdialog][data-state=open],.edureone-sheet,.edureone-confirm");
+    // Only something that really covers the page counts: a small popover next to
+    // a button, or a dialog left hidden in the page, keeps the tab bar.
+    var overlay = false;
+    if (!scanning) {
+      if (q(".app-mobile-sidebar[data-state=open],.edureone-sheet,.edureone-confirm")) overlay = true;
+      else document.querySelectorAll("[role=dialog][data-state=open],[role=alertdialog][data-state=open]").forEach(function (d) {
+        if (overlay || d.closest("[data-radix-popper-content-wrapper]")) return;
+        var r = d.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && getComputedStyle(d).visibility !== "hidden") overlay = true;
+      });
+    }
     if (overlay !== lastOverlay) { lastOverlay = overlay; post({ type: "overlay", open: overlay }); }
     var dark = document.documentElement.classList.contains("dark");
     if (dark !== lastDark && document.body) { lastDark = dark; post({ type: "theme", dark: dark, bg: bgColor() }); }
@@ -1463,6 +1772,7 @@ export const injectedBeforeLoad = (portalOrigin: string, brand: ShellBrand = {})
     hideCards();
     timetable();
     tableCards();
+    quickActions();
     if (menuOpen() && !scanning) readMenuNow();
     markKpis();
     homeSections();
