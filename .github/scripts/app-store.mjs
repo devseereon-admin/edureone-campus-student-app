@@ -147,7 +147,9 @@ const submit = async (bundleId, version, buildNumber) => {
       },
     });
   } catch (e) {
-    if (!/already|ENTITY_ERROR.RELATIONSHIP|duplicate/i.test(e.message)) throw e;
+    // Apple lists here what the version still lacks (screenshots, age rating, ...).
+    console.log(e.message);
+    if (!/already/i.test(e.message)) throw e;
   }
   await call('PATCH', `/v1/reviewSubmissions/${sub.id}`, { type: 'reviewSubmissions', id: sub.id, attributes: { submitted: true } });
   console.log(`::notice::Version ${version} (${buildNumber}) sent to App Review (${releaseType === 'MANUAL' ? 'you press Release after approval' : 'released automatically after approval'}).`);

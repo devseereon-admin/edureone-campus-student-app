@@ -46,9 +46,9 @@ on:
         options: [staging, live]
         default: staging
       store_release:
-        description: "Send to the App Store (review) and Google Play (production). Live builds only. 'check only' builds nothing and lists what each store has."
+        description: "Send to the App Store (review) and Google Play (production). Live builds only. 'check only' builds nothing and lists what each store has. 'submit existing build' sends an already uploaded iOS build (version + build number above) to App Review."
         type: choice
-        options: ["no", "yes", "check only"]
+        options: ["no", "yes", "check only", "submit existing build"]
         default: "no"
       release_notes:
         description: "What's new (App Store and Google Play), when sending to the stores"
@@ -85,7 +85,7 @@ defaults:
 jobs:
   checks:
     name: Typecheck + lint
-    if: ${{ github.event.inputs.store_release != 'check only' }}
+    if: ${{ github.event.inputs.store_release != 'check only' && github.event.inputs.store_release != 'submit existing build' }}
     runs-on: ubuntu-latest
     steps:
       - name: Store builds use the live sites
@@ -455,7 +455,7 @@ jobs:
   app-store:
     name: App Store review
     needs: ios
-    if: ${{ github.event.inputs.store_release == 'yes' && github.event.inputs.target == 'live' && github.event.inputs.store_build == 'true' }}
+    if: ${{ always() && ((github.event.inputs.store_release == 'yes' && github.event.inputs.target == 'live' && github.event.inputs.store_build == 'true' && needs.ios.result == 'success') || github.event.inputs.store_release == 'submit existing build') }}
     runs-on: ubuntu-latest
     timeout-minutes: 100
     defaults:
